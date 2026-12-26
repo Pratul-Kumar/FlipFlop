@@ -6,10 +6,13 @@ const DEFAULT_SAVE = {
   equippedOutfit: 'classic',
   clearedLevels: [],
   bestTimes: {},       // { [levelId]: seconds }
-  ghosts: {},          // { [levelId]: [{t, x, y, r, f}] }
+  ghosts: {},          // { [levelId]: [{t, x, y, f}] }
+  tombstones: {},      // { [levelId]: [{x, y, text}] }
   endlessBest: 0,      // meters
   totalBonks: 0,
   totalSlips: 0,
+  totalClout: 0,
+  cursedEnabled: true,
   sfxMuted: false,
   musicMuted: false,
 };
@@ -28,6 +31,8 @@ export function loadSave() {
       clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : [],
       bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
       ghosts: parsed.ghosts && typeof parsed.ghosts === 'object' ? parsed.ghosts : {},
+      tombstones: parsed.tombstones && typeof parsed.tombstones === 'object' ? parsed.tombstones : {},
+      cursedEnabled: parsed.cursedEnabled !== undefined ? Boolean(parsed.cursedEnabled) : true,
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);
@@ -39,6 +44,15 @@ export function persistSave(save) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
   } catch {
     // Ignore quota errors (e.g. private browsing)
+  }
+}
+
+export function addTombstone(save, levelId, x, y, text) {
+  if (levelId === 'endless') return;
+  if (!save.tombstones[levelId]) save.tombstones[levelId] = [];
+  save.tombstones[levelId].push({ x: Math.round(x), y: Math.round(y), text });
+  if (save.tombstones[levelId].length > 10) {
+    save.tombstones[levelId] = save.tombstones[levelId].slice(-10);
   }
 }
 
@@ -56,4 +70,37 @@ export function formatTime(seconds) {
   const secs = Math.floor(safe % 60);
   const cs = Math.floor((safe - Math.floor(safe)) * 100);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+// Daily "Cursed City" Modifiers — rotates once per calendar day
+export const CURSED_MODIFIERS = [
+  {
+    id: 'soap',
+    name: 'Floor Is Soap',
+    emoji: '🧼',
+    desc: 'Every platform is dangerously slippery. Brakes removed!',
+  },
+  {
+    id: 'lowgrav',
+    name: 'Tiny Gravity',
+    emoji: '🪶',
+    desc: 'Moon physics enabled. Jumps are huge and falls are dramatic.',
+  },
+  {
+    id: 'hammers',
+    name: '2× Hammers',
+    emoji: '🔨',
+    desc: 'Overclocked hammers swinging at questionable speeds.',
+  },
+  {
+    id: 'banana_coins',
+    name: 'Coins Are Bananas',
+    emoji: '🍌',
+    desc: 'Every coin looks like a banana peel. Trust nobody.',
+  },
+];
+
+export function getDailyCursedModifier(dateObj = new Date()) {
+  const dayKey = dateObj.getFullYear() * 10000 + (dateObj.getMonth() + 1) * 100 + dateObj.getDate();
+  return CURSED_MODIFIERS[Math.abs(dayKey) % CURSED_MODIFIERS.length];
 }

@@ -1,4 +1,4 @@
-// Handcrafted obstacle courses + Endless Chaos procedural chunk generator
+// Handcrafted obstacle courses + Meme hazards + Endless Chaos procedural chunk generator
 // Physics reference: MAX_JUMP_H ≈ 124px, MAX_JUMP_DIST ≈ 248px (safe gaps 90-165px)
 
 export const THEMES = {
@@ -95,11 +95,11 @@ export function buildLevelData(levelIndex) {
 }
 
 export const LEVEL_META = [
-  { id: 0, num: 1, name: 'Wobble Blvd', theme: 'morning', medals: { gold: 24, silver: 34, bronze: 48 } },
-  { id: 1, num: 2, name: 'Hammer Alley', theme: 'golden', medals: { gold: 28, silver: 40, bronze: 56 } },
-  { id: 2, num: 3, name: 'Slip & Yeet', theme: 'mint', medals: { gold: 32, silver: 45, bronze: 62 } },
-  { id: 3, num: 4, name: 'Spring Disaster', theme: 'sunset', medals: { gold: 34, silver: 48, bronze: 66 } },
-  { id: 4, num: 5, name: 'Grand Catastrophe', theme: 'carnival', medals: { gold: 40, silver: 56, bronze: 78 } },
+  { id: 0, num: 1, name: 'Wobble Blvd', theme: 'morning', medals: { gold: 27, silver: 38, bronze: 54 } },
+  { id: 1, num: 2, name: 'Hammer Alley', theme: 'golden', medals: { gold: 31, silver: 44, bronze: 62 } },
+  { id: 2, num: 3, name: 'Slip & Yeet', theme: 'mint', medals: { gold: 35, silver: 49, bronze: 68 } },
+  { id: 3, num: 4, name: 'Spring Disaster', theme: 'sunset', medals: { gold: 37, silver: 52, bronze: 72 } },
+  { id: 4, num: 5, name: 'Grand Catastrophe', theme: 'carnival', medals: { gold: 43, silver: 60, bronze: 84 } },
 ];
 
 export function hydrateLevel(raw) {
@@ -108,7 +108,7 @@ export function hydrateLevel(raw) {
     themeObj: THEMES[raw.theme] || THEMES.morning,
     platforms: (raw.platforms || []).map((p, i) => ({
       id: `p_${i}`,
-      type: 'solid', // solid | ice | crumble | moving | wall
+      type: 'solid', // solid | ice | crumble | moving | wall | lag
       vx: 0,
       vy: 0,
       ...p,
@@ -118,6 +118,9 @@ export function hydrateLevel(raw) {
       crumbled: false,
       respawnTimer: 0,
       phase: p.phase || 0,
+      lagTimer: 0,
+      lagOffset: 0,
+      lagGhostX: p.x,
     })),
     hammers: (raw.hammers || []).map((h, i) => ({
       id: `h_${i}`,
@@ -143,6 +146,18 @@ export function hydrateLevel(raw) {
       fvy: 0,
       frot: 0,
     })),
+    cones: (raw.cones || []).map((cn, i) => ({
+      id: `cn_${i}`,
+      baseX: cn.x,
+      x: cn.x,
+      y: cn.y,
+      vx: 0,
+      dir: -1,
+      patrol: cn.patrol || 75,
+      state: 'idle', // idle | windup | charge | recover
+      stateTimer: 0,
+      hitCooldown: 0,
+    })),
     trampolines: (raw.trampolines || []).map((t, i) => ({
       id: `t_${i}`,
       w: 76,
@@ -164,11 +179,27 @@ export function hydrateLevel(raw) {
       timer: sp.initialDelay ?? 0.8,
       vx: -210,
       r: 28,
-      kind: 'boulder', // boulder | beach | wrecking
+      kind: 'boulder', // boulder | beach | wrecking | cart
       maxAge: 9,
       ...sp,
     })),
     balls: [],
+    pigeons: [],
+    pigeonTimer: 2.6,
+    puddles: [], // slippery white pigeon splat puddles on platforms
+    powerups: (raw.powerups || []).map((pw, i) => ({
+      id: `pw_${i}`,
+      collected: false,
+      bobPhase: i * 1.3,
+      ...pw, // kind: 'squeaky' | 'armor'
+    })),
+    fakeFinish: raw.fakeFinish
+      ? {
+          triggered: false,
+          tipAngle: 0,
+          ...raw.fakeFinish,
+        }
+      : null,
     coins: (raw.coins || []).map((c, i) => ({
       id: `c_${i}`,
       collected: false,
@@ -182,6 +213,7 @@ export function hydrateLevel(raw) {
       wave: 0,
       ...cp,
     })),
+    botTombstones: raw.botTombstones || [],
     signs: raw.signs || [],
   };
 }
@@ -192,12 +224,12 @@ function level1() {
   return {
     ...LEVEL_META[0],
     spawn: { x: 110, y: Y - 70 },
-    finishX: 3920,
+    finishX: 4320,
     finishY: Y,
     killY: 900,
     platforms: [
       { x: -120, y: Y, w: 620, h: 320, type: 'solid' },
-      // First small gap + banana intro
+      // First small gap + banana + angry traffic cone!
       { x: 620, y: Y, w: 460, h: 320, type: 'solid' },
       // Slippery soap patch!
       { x: 1080, y: Y, w: 360, h: 320, type: 'ice' },
@@ -207,52 +239,68 @@ function level1() {
       { x: 1715, y: Y - 205, w: 210, h: 28, type: 'solid' },
       // Funny wall to bounce into if you jump wildly!
       { x: 1995, y: Y - 290, w: 54, h: 170, type: 'wall', label: 'OOPS' },
-      // Moving platform gap
-      { x: 2630, y: Y - 20, w: 150, h: 32, type: 'moving', moveX: 110, moveY: 0, speed: 1.5 },
-      // Rolling ball ramp section
+      // Flickering "Lag Spike" platform!
+      { x: 2630, y: Y - 20, w: 155, h: 32, type: 'lag', moveX: 85, speed: 1.9 },
+      // Rogue shopping cart boulevard!
       { x: 2990, y: Y, w: 520, h: 320, type: 'solid' },
-      // Crumbling plank finale
+      // Crumbling plank
       { x: 3610, y: Y - 10, w: 120, h: 28, type: 'crumble' },
-      // Finish Plaza
-      { x: 3820, y: Y, w: 460, h: 320, type: 'solid' },
+      // Fake Finish Plaza + Real Finish 10m further!
+      { x: 3820, y: Y, w: 800, h: 320, type: 'solid' },
     ],
     bananas: [
-      { x: 760, y: Y },
+      { x: 685, y: Y },     // suspiciously right after first jump!
       { x: 1320, y: Y },
       { x: 2390, y: Y },
+      { x: 4240, y: Y },    // two pixels before the real finish line!
+    ],
+    cones: [
+      { x: 960, y: Y, patrol: 55 },
+    ],
+    powerups: [
+      { x: 1815, y: Y - 252, kind: 'armor' },
+      { x: 3120, y: Y - 52, kind: 'squeaky' },
     ],
     trampolines: [
       { x: 1685, y: Y - 22, power: 920 },
-      { x: 2510 - 95, y: Y - 22, power: 780 },
+      { x: 2415, y: Y - 22, power: 780 },
     ],
     hammers: [
       { x: 2190, y: Y - 220, length: 165, speed: 2.0, maxAngle: 1.15, phase: 0.4 },
+      // Surprise hammer right behind the fake finish!
+      { x: 4145, y: Y - 220, length: 165, speed: 2.4, maxAngle: 1.15, phase: 0.2, color: '#f97316' },
     ],
     bumpers: [
       { x: 1972, y: Y - 150, r: 28, power: 620 },
     ],
     ballSpawners: [
-      { x: 3440, y: Y - 45, vx: -220, r: 26, kind: 'beach', interval: 2.8, initialDelay: 0.4 },
+      { x: 3440, y: Y - 45, vx: -235, r: 28, kind: 'cart', interval: 3.1, initialDelay: 0.4 },
     ],
     checkpoints: [
       { x: 1595, y: Y },
       { x: 3030, y: Y },
     ],
+    fakeFinish: { x: 3960, y: Y },
     coins: [
       ...coinRow(280, Y - 50, 4, 42),
       ...coinArc(480, 650, Y - 50, 80, 4),
       ...coinRow(1150, Y - 48, 5, 50),
-      ...coinRow(1750, Y - 255, 4, 44, true),
+      ...coinRow(1735, Y - 255, 3, 40),
       ...coinArc(2095, 2285, Y - 125, 42, 3),
-      ...coinRow(3150, Y - 95, 5, 52, true),
-      ...coinRow(3865, Y - 52, 3, 38),
+      ...coinRow(3190, Y - 95, 4, 52, true),
+      ...coinRow(4020, Y - 85, 3, 45),
+    ],
+    botTombstones: [
+      { x: 915, y: Y, text: 'Lost a 1v1 to a cone' },
+      { x: 3995, y: Y, text: 'Trusted the fake finish' },
     ],
     signs: [
       { x: 240, y: Y, text: 'SAFE-ISH' },
       { x: 1120, y: Y, text: 'SOAP!' },
       { x: 1805, y: Y, text: 'BOING' },
       { x: 2090, y: Y, text: 'BONK ZONE' },
-      { x: 3120, y: Y, text: 'LOOK OUT' },
+      { x: 2685, y: Y - 20, text: '999ms PING' },
+      { x: 3180, y: Y, text: 'FREE CARTS' },
     ],
   };
 }
@@ -263,7 +311,7 @@ function level2() {
   return {
     ...LEVEL_META[1],
     spawn: { x: 100, y: Y - 70 },
-    finishX: 4320,
+    finishX: 4680,
     finishY: Y - 30,
     killY: 920,
     platforms: [
@@ -278,19 +326,27 @@ function level2() {
       { x: 2110, y: Y - 110, w: 120, h: 28, type: 'crumble' },
       { x: 2330, y: Y - 100, w: 120, h: 28, type: 'crumble' },
       { x: 2550, y: Y - 90, w: 120, h: 28, type: 'crumble' },
-      // Checkpoint & rolling boulder plaza
+      // Checkpoint & rolling boulder + cart plaza
       { x: 2770, y: Y - 30, w: 660, h: 360, type: 'solid' },
       // Vertical elevator
       { x: 3530, y: Y - 90, w: 135, h: 30, type: 'moving', moveX: 0, moveY: 95, speed: 1.9 },
-      // Final twin hammer run
-      { x: 3770, y: Y - 30, w: 430, h: 360, type: 'solid' },
-      { x: 4200, y: Y - 30, w: 440, h: 360, type: 'solid' },
+      // Final twin hammer run + fake finish
+      { x: 3770, y: Y - 30, w: 1180, h: 360, type: 'solid' },
     ],
     hammers: [
       { x: 640, y: Y - 215, length: 168, speed: 2.35, maxAngle: 1.18, phase: 0 },
       { x: 930, y: Y - 215, length: 168, speed: 2.65, maxAngle: 1.2, phase: 1.7 },
       { x: 3910, y: Y - 245, length: 165, speed: 2.7, maxAngle: 1.2, phase: 0.3 },
       { x: 4100, y: Y - 245, length: 165, speed: 2.9, maxAngle: 1.15, phase: 2.1, color: '#f97316' },
+      { x: 4520, y: Y - 245, length: 165, speed: 3.1, maxAngle: 1.18, phase: 0.6, color: '#ef4444' },
+    ],
+    cones: [
+      { x: 1100, y: Y, patrol: 45 },
+      { x: 3180, y: Y - 30, patrol: 65 },
+    ],
+    powerups: [
+      { x: 1850, y: Y - 165, kind: 'armor' },
+      { x: 2880, y: Y - 85, kind: 'squeaky' },
     ],
     trampolines: [
       { x: 1365, y: Y - 22, power: 980 },
@@ -300,9 +356,10 @@ function level2() {
       { x: 1660, y: Y - 220, r: 28, power: 680 },
     ],
     bananas: [
+      { x: 515, y: Y },
       { x: 785, y: Y },
-      { x: 1850, y: Y - 110 },
-      { x: 3050, y: Y - 30 },
+      { x: 1790, y: Y - 110 },
+      { x: 4605, y: Y - 30 },
     ],
     ballSpawners: [
       { x: 3360, y: Y - 75, vx: -275, r: 29, kind: 'boulder', interval: 2.5, initialDelay: 0.2 },
@@ -311,6 +368,7 @@ function level2() {
       { x: 1750, y: Y - 110 },
       { x: 2810, y: Y - 30 },
     ],
+    fakeFinish: { x: 4320, y: Y - 30 },
     coins: [
       ...coinArc(330, 480, Y - 50, 75, 4),
       ...coinRow(560, Y - 120, 4, 120),
@@ -319,7 +377,11 @@ function level2() {
       ...coinRow(2355, Y - 155, 2, 50),
       ...coinRow(2575, Y - 145, 2, 50, true),
       ...coinRow(2960, Y - 115, 5, 56),
-      ...coinRow(3845, Y - 150, 5, 62, true),
+      ...coinRow(3845, Y - 150, 4, 62, true),
+    ],
+    botTombstones: [
+      { x: 640, y: Y, text: 'Thought he was him' },
+      { x: 3120, y: Y - 30, text: 'Skill issue (huge)' },
     ],
     signs: [
       { x: 495, y: Y, text: 'HARD HATS' },
@@ -336,15 +398,15 @@ function level3() {
   return {
     ...LEVEL_META[2],
     spawn: { x: 100, y: Y - 70 },
-    finishX: 4460,
+    finishX: 4820,
     finishY: Y - 40,
     killY: 920,
     platforms: [
       { x: -120, y: Y, w: 380, h: 320, type: 'solid' },
       // Giant ice/soap stretch with bananas!
       { x: 260, y: Y, w: 740, h: 320, type: 'ice' },
-      // Gap jump off soap onto moving platform
-      { x: 1120, y: Y - 15, w: 150, h: 30, type: 'moving', moveX: 110, moveY: 0, speed: 1.9 },
+      // Lag spike bridge
+      { x: 1120, y: Y - 15, w: 155, h: 30, type: 'lag', moveX: 95, speed: 2.1 },
       { x: 1470, y: Y, w: 420, h: 320, type: 'ice' },
       // Bumper island
       { x: 2000, y: Y - 20, w: 360, h: 340, type: 'solid' },
@@ -353,23 +415,32 @@ function level3() {
       // Crumble step down
       { x: 3200, y: Y - 80, w: 115, h: 28, type: 'crumble' },
       { x: 3420, y: Y - 50, w: 115, h: 28, type: 'crumble' },
-      // Slippery hammer + beach ball chaos
+      // Slippery hammer + shopping cart chaos
       { x: 3640, y: Y - 40, w: 660, h: 360, type: 'ice' },
-      // Solid finish
-      { x: 4300, y: Y - 40, w: 460, h: 360, type: 'solid' },
+      // Fake finish + Real finish
+      { x: 4300, y: Y - 40, w: 820, h: 360, type: 'solid' },
     ],
     bananas: [
       { x: 440, y: Y },
       { x: 760, y: Y },
-      { x: 1640, y: Y },
+      { x: 1525, y: Y },
       { x: 2660, y: Y - 105 },
       { x: 2890, y: Y - 105 },
       { x: 3820, y: Y - 40 },
+      { x: 4745, y: Y - 40 },
+    ],
+    cones: [
+      { x: 2150, y: Y - 20, patrol: 50 },
+    ],
+    powerups: [
+      { x: 1680, y: Y - 65, kind: 'squeaky' },
+      { x: 3730, y: Y - 95, kind: 'armor' },
     ],
     hammers: [
       { x: 600, y: Y - 220, length: 165, speed: 2.3, maxAngle: 1.15, phase: 0.7, color: '#0284c7' },
       { x: 2770, y: Y - 320, length: 165, speed: 2.6, maxAngle: 1.2, phase: 0.2, color: '#ef4444' },
       { x: 4000, y: Y - 255, length: 165, speed: 2.95, maxAngle: 1.2, phase: 1.5, color: '#0284c7' },
+      { x: 4645, y: Y - 255, length: 165, speed: 3.1, maxAngle: 1.2, phase: 0.4, color: '#f43f5e' },
     ],
     trampolines: [
       { x: 1790, y: Y - 22, power: 830 },
@@ -381,19 +452,24 @@ function level3() {
     ],
     ballSpawners: [
       { x: 3040, y: Y - 150, vx: -280, r: 27, kind: 'beach', interval: 2.4, initialDelay: 0.3 },
-      { x: 4240, y: Y - 85, vx: -305, r: 28, kind: 'boulder', interval: 2.3, initialDelay: 0.8 },
+      { x: 4240, y: Y - 85, vx: -305, r: 28, kind: 'cart', interval: 2.6, initialDelay: 0.8 },
     ],
     checkpoints: [
       { x: 1505, y: Y },
       { x: 2515, y: Y - 105 },
       { x: 3675, y: Y - 40 },
     ],
+    fakeFinish: { x: 4460, y: Y - 40 },
     coins: [
       ...coinRow(360, Y - 50, 6, 85),
       ...coinArc(1000, 1180, Y - 55, 85, 4),
       ...coinRow(1560, Y - 55, 4, 52),
       ...coinRow(2580, Y - 160, 6, 68, true),
       ...coinRow(3760, Y - 125, 6, 68, true),
+    ],
+    botTombstones: [
+      { x: 740, y: Y, text: 'He is cooked.' },
+      { x: 4490, y: Y - 40, text: 'Clip that!' },
     ],
     signs: [
       { x: 290, y: Y, text: 'WHOA!' },
@@ -410,7 +486,7 @@ function level4() {
   return {
     ...LEVEL_META[3],
     spawn: { x: 100, y: Y - 70 },
-    finishX: 4540,
+    finishX: 4920,
     finishY: Y - 60,
     killY: 940,
     platforms: [
@@ -430,10 +506,10 @@ function level4() {
       { x: 2930, y: Y - 80, w: 115, h: 28, type: 'crumble' },
       // Moving platform + wrecking balls
       { x: 3170, y: Y - 70, w: 460, h: 390, type: 'solid' },
-      { x: 3740, y: Y - 100, w: 140, h: 30, type: 'moving', moveX: 115, moveY: 55, speed: 2.0 },
-      // High jump sprint to finish
+      { x: 3740, y: Y - 100, w: 140, h: 30, type: 'lag', moveX: 110, speed: 2.2 },
+      // High jump sprint to fake & real finish
       { x: 4080, y: Y - 60, w: 320, h: 380, type: 'ice' },
-      { x: 4400, y: Y - 60, w: 480, h: 380, type: 'solid' },
+      { x: 4400, y: Y - 60, w: 820, h: 380, type: 'solid' },
     ],
     trampolines: [
       { x: 170, y: Y - 22, power: 920 },
@@ -449,15 +525,25 @@ function level4() {
       { x: 1840, y: Y - 115, r: 32, power: 740 },
       { x: 3390, y: Y - 170, r: 28, power: 680 },
     ],
+    cones: [
+      { x: 1580, y: Y - 20, patrol: 45 },
+      { x: 3330, y: Y - 70, patrol: 55 },
+    ],
+    powerups: [
+      { x: 1160, y: Y - 75, kind: 'armor' },
+      { x: 2200, y: Y - 135, kind: 'squeaky' },
+    ],
     hammers: [
       { x: 1680, y: Y - 260, length: 165, speed: 2.75, maxAngle: 1.15, phase: 0.3, color: '#f43f5e' },
       { x: 3420, y: Y - 295, length: 168, speed: 2.85, maxAngle: 1.2, phase: 1.1, color: '#ef4444' },
       { x: 4230, y: Y - 275, length: 165, speed: 3.1, maxAngle: 1.2, phase: 0.5, color: '#f97316' },
+      { x: 4735, y: Y - 275, length: 165, speed: 3.25, maxAngle: 1.2, phase: 1.0, color: '#ef4444' },
     ],
     bananas: [
       { x: 1280, y: Y - 20 },
       { x: 2150, y: Y - 80 },
       { x: 4160, y: Y - 60 },
+      { x: 4845, y: Y - 60 },
     ],
     ballSpawners: [
       { x: 3585, y: Y - 115, vx: -310, r: 30, kind: 'wrecking', interval: 2.25, initialDelay: 0.3 },
@@ -466,6 +552,7 @@ function level4() {
       { x: 1495, y: Y - 20 },
       { x: 3205, y: Y - 70 },
     ],
+    fakeFinish: { x: 4555, y: Y - 60 },
     coins: [
       ...coinArc(200, 440, Y - 180, 95, 4),
       ...coinArc(480, 740, Y - 250, 95, 4, true),
@@ -474,6 +561,10 @@ function level4() {
       ...coinRow(2735, Y - 120, 2, 48),
       ...coinRow(2955, Y - 140, 2, 48),
       ...coinRow(4130, Y - 125, 4, 58, true),
+    ],
+    botTombstones: [
+      { x: 1265, y: Y - 20, text: 'Bonked the ceiling' },
+      { x: 4590, y: Y - 60, text: 'Emotional damage' },
     ],
     signs: [
       { x: 120, y: Y, text: 'BOING x3' },
@@ -490,7 +581,7 @@ function level5() {
   return {
     ...LEVEL_META[4],
     spawn: { x: 95, y: Y - 70 },
-    finishX: 5180,
+    finishX: 5540,
     finishY: Y - 70,
     killY: 940,
     platforms: [
@@ -506,15 +597,15 @@ function level5() {
       { x: 1930, y: Y - 65, w: 110, h: 28, type: 'crumble' },
       { x: 2145, y: Y - 85, w: 110, h: 28, type: 'crumble' },
       { x: 2360, y: Y - 65, w: 110, h: 28, type: 'crumble' },
-      // Wrecking Ball Boulevard
+      // Wrecking Ball + Rogue Cart Boulevard
       { x: 2580, y: Y - 30, w: 720, h: 350, type: 'solid' },
-      // Dual moving platforms
-      { x: 3410, y: Y - 50, w: 130, h: 30, type: 'moving', moveX: 95, moveY: 0, speed: 2.35 },
+      // Dual lag/moving platforms
+      { x: 3410, y: Y - 50, w: 135, h: 30, type: 'lag', moveX: 90, speed: 2.35 },
       { x: 3740, y: Y - 95, w: 130, h: 30, type: 'moving', moveX: 0, moveY: 80, speed: 2.2, phase: 1.4 },
-      // Final Grand Catastrophe Runway (ice + hammers + bananas + trampolines!)
+      // Final Grand Catastrophe Runway
       { x: 4000, y: Y - 70, w: 1040, h: 390, type: 'ice' },
-      // Victory Plaza
-      { x: 5040, y: Y - 70, w: 500, h: 390, type: 'solid' },
+      // Victory Plaza with Fake Finish!
+      { x: 5040, y: Y - 70, w: 820, h: 390, type: 'solid' },
     ],
     hammers: [
       { x: 540, y: Y - 220, length: 168, speed: 2.6, maxAngle: 1.2, phase: 0, color: '#ef4444' },
@@ -523,6 +614,7 @@ function level5() {
       { x: 4280, y: Y - 290, length: 170, speed: 3.1, maxAngle: 1.22, phase: 0, color: '#ef4444' },
       { x: 4580, y: Y - 290, length: 170, speed: 3.25, maxAngle: 1.22, phase: 1.9, color: '#f97316' },
       { x: 4860, y: Y - 290, length: 170, speed: 3.4, maxAngle: 1.22, phase: 0.9, color: '#8b5cf6' },
+      { x: 5360, y: Y - 290, length: 170, speed: 3.5, maxAngle: 1.22, phase: 0.2, color: '#ef4444' },
     ],
     bananas: [
       { x: 430, y: Y },
@@ -532,6 +624,17 @@ function level5() {
       { x: 4160, y: Y - 70 },
       { x: 4440, y: Y - 70 },
       { x: 4720, y: Y - 70 },
+      { x: 5465, y: Y - 70 },
+    ],
+    cones: [
+      { x: 1620, y: Y - 70, patrol: 45 },
+      { x: 3060, y: Y - 30, patrol: 60 },
+      { x: 4650, y: Y - 70, patrol: 50 },
+    ],
+    powerups: [
+      { x: 1460, y: Y - 125, kind: 'armor' },
+      { x: 2680, y: Y - 85, kind: 'squeaky' },
+      { x: 4100, y: Y - 125, kind: 'armor' },
     ],
     trampolines: [
       { x: 1410, y: Y - 92, power: 980 },
@@ -544,14 +647,15 @@ function level5() {
       { x: 4960, y: Y - 175, r: 30, power: 720 },
     ],
     ballSpawners: [
-      { x: 3250, y: Y - 75, vx: -330, r: 30, kind: 'wrecking', interval: 2.1, initialDelay: 0.3 },
-      { x: 4980, y: Y - 115, vx: -345, r: 28, kind: 'boulder', interval: 2.4, initialDelay: 0.9 },
+      { x: 3250, y: Y - 75, vx: -330, r: 30, kind: 'cart', interval: 2.3, initialDelay: 0.3 },
+      { x: 4980, y: Y - 115, vx: -345, r: 28, kind: 'wrecking', interval: 2.4, initialDelay: 0.9 },
     ],
     checkpoints: [
       { x: 1380, y: Y - 70 },
       { x: 2625, y: Y - 30 },
       { x: 4045, y: Y - 70 },
     ],
+    fakeFinish: { x: 5185, y: Y - 70 },
     coins: [
       ...coinRow(370, Y - 55, 5, 110),
       ...coinRow(1470, Y - 275, 4, 55, true),
@@ -561,11 +665,15 @@ function level5() {
       ...coinRow(2720, Y - 110, 6, 72, true),
       ...coinRow(4140, Y - 140, 8, 95, true),
     ],
+    botTombstones: [
+      { x: 3040, y: Y - 30, text: 'Mayor blamed the wind' },
+      { x: 5215, y: Y - 70, text: 'So close yet so cooked' },
+    ],
     signs: [
       { x: 140, y: Y, text: 'GOOD LUCK' },
       { x: 2650, y: Y - 30, text: 'OH DEAR' },
       { x: 4070, y: Y - 70, text: 'CHAOS!' },
-      { x: 5055, y: Y - 70, text: 'LEGEND!' },
+      { x: 5055, y: Y - 70, text: 'LEGEND?' },
     ],
   };
 }
@@ -589,6 +697,7 @@ export function createEndlessLevel() {
       { x: -120, y: Y, w: 740, h: 320, type: 'solid' },
     ],
     coins: coinRow(260, Y - 55, 4, 48),
+    powerups: [{ x: 460, y: Y - 52, kind: 'armor' }],
     signs: [{ x: 210, y: Y, text: 'RUN!' }],
   });
 }
@@ -596,8 +705,8 @@ export function createEndlessLevel() {
 export function appendEndlessChunk(level) {
   const x = level.endlessCursorX;
   const Y = level.endlessBaseY;
-  const diff = Math.min(1, level.endlessChunkCount / 16); // scales 0 → 1
-  const kind = Math.floor(Math.random() * 6);
+  const diff = Math.min(1, level.endlessChunkCount / 16);
+  const kind = Math.floor(Math.random() * 7);
   const gap = 105 + Math.floor(Math.random() * 48);
   const startX = x + gap;
 
@@ -608,14 +717,25 @@ export function appendEndlessChunk(level) {
     ...p,
     baseX: p.x, baseY: p.y,
     crumbleTimer: 0, crumbled: false, respawnTimer: 0, phase: Math.random() * 6,
+    lagTimer: 0, lagOffset: 0, lagGhostX: p.x,
   });
   const pushCoin = (cx, cy, big = false) => level.coins.push({
     id: `ec_${Math.random().toString(36).slice(2, 8)}`,
     x: cx, y: cy, collected: false, bobPhase: cx * 0.02, big,
   });
 
+  if (Math.random() < 0.28) {
+    level.powerups.push({
+      id: `epw_${Math.random().toString(36).slice(2, 8)}`,
+      x: startX + 120,
+      y: Y - 58,
+      kind: Math.random() < 0.5 ? 'armor' : 'squeaky',
+      collected: false,
+      bobPhase: Math.random() * 6,
+    });
+  }
+
   if (kind === 0) {
-    // Hammer Alley chunk
     width = 560;
     pushPlatform({ x: startX, y: Y, w: width, h: 340, type: Math.random() < 0.35 ? 'ice' : 'solid' });
     level.hammers.push({
@@ -633,7 +753,6 @@ export function appendEndlessChunk(level) {
     }
     for (let i = 0; i < 4; i++) pushCoin(startX + 120 + i * 95, Y - 65 - (i === 2 ? 45 : 0), i === 3);
   } else if (kind === 1) {
-    // Slip & Banana chunk
     width = 580;
     pushPlatform({ x: startX, y: Y, w: width, h: 340, type: 'ice' });
     const bananaCount = 1 + Math.floor(Math.random() * 2 + diff);
@@ -644,17 +763,16 @@ export function appendEndlessChunk(level) {
         y: Y, cooldown: 0, flying: false, fx: 0, fy: 0, fvx: 0, fvy: 0, frot: 0,
       });
     }
-    if (Math.random() < 0.6) {
+    if (Math.random() < 0.65) {
       level.ballSpawners.push({
         id: `esp_${Math.random().toString(36).slice(2, 8)}`,
         x: startX + width - 50, y: Y - 45, vx: -(230 + diff * 120),
-        r: 27, kind: Math.random() < 0.5 ? 'beach' : 'boulder',
-        interval: Math.max(1.8, 3.0 - diff * 1.1), timer: 0.4, maxAge: 6,
+        r: 28, kind: Math.random() < 0.5 ? 'cart' : 'beach',
+        interval: Math.max(1.9, 3.0 - diff * 1.1), timer: 0.4, maxAge: 6,
       });
     }
     for (let i = 0; i < 5; i++) pushCoin(startX + 90 + i * 90, Y - 52, i === 4);
   } else if (kind === 2) {
-    // Trampoline & bumper circus
     width = 520;
     pushPlatform({ x: startX, y: Y, w: width, h: 340, type: 'solid' });
     level.trampolines.push({
@@ -670,7 +788,6 @@ export function appendEndlessChunk(level) {
     pushCoin(startX + 260, Y - 255, true);
     pushCoin(startX + 410, Y - 240);
   } else if (kind === 3) {
-    // Crumbling bridge chunk
     const tiles = 3 + (diff > 0.5 ? 1 : 0);
     for (let i = 0; i < tiles; i++) {
       const tx = startX + i * 210;
@@ -680,11 +797,9 @@ export function appendEndlessChunk(level) {
     }
     width = tiles * 210 - 90;
   } else if (kind === 4) {
-    // Moving platform + rolling ball chunk
     pushPlatform({
-      x: startX + 30, y: Y - 15, w: 145, h: 30, type: 'moving',
-      moveX: 90 + Math.random() * 40, moveY: Math.random() < 0.4 ? 50 : 0,
-      speed: 1.8 + diff * 0.8,
+      x: startX + 30, y: Y - 15, w: 150, h: 30, type: Math.random() < 0.5 ? 'lag' : 'moving',
+      moveX: 90 + Math.random() * 40, moveY: 0, speed: 1.8 + diff * 0.8,
     });
     const landX = startX + 310;
     const landW = 360;
@@ -692,15 +807,29 @@ export function appendEndlessChunk(level) {
     level.ballSpawners.push({
       id: `esp_${Math.random().toString(36).slice(2, 8)}`,
       x: landX + landW - 40, y: Y - 45, vx: -(250 + diff * 110),
-      r: 29, kind: diff > 0.45 ? 'wrecking' : 'boulder',
+      r: 29, kind: diff > 0.45 ? 'wrecking' : 'cart',
       interval: Math.max(1.9, 2.9 - diff * 0.9), timer: 0.25, maxAge: 5.5,
     });
     pushCoin(startX + 120, Y - 95);
     pushCoin(landX + 120, Y - 70);
     pushCoin(landX + 220, Y - 70, true);
     width = 670;
+  } else if (kind === 5) {
+    // Angry traffic cone ambush!
+    width = 520;
+    pushPlatform({ x: startX, y: Y, w: width, h: 340, type: 'solid' });
+    level.cones.push({
+      id: `ecn_${Math.random().toString(36).slice(2, 8)}`,
+      baseX: startX + 260, x: startX + 260, y: Y, vx: 0, dir: -1, patrol: 80,
+      state: 'idle', stateTimer: 0, hitCooldown: 0,
+    });
+    level.cones.push({
+      id: `ecn_${Math.random().toString(36).slice(2, 8)}`,
+      baseX: startX + 410, x: startX + 410, y: Y, vx: 0, dir: -1, patrol: 60,
+      state: 'idle', stateTimer: 0, hitCooldown: 0,
+    });
+    for (let i = 0; i < 4; i++) pushCoin(startX + 120 + i * 95, Y - 55, i === 3);
   } else {
-    // Double hammer sprint!
     width = 640;
     pushPlatform({ x: startX, y: Y, w: width, h: 340, type: Math.random() < 0.5 ? 'solid' : 'ice' });
     level.hammers.push({
@@ -721,16 +850,18 @@ export function appendEndlessChunk(level) {
   level.endlessCursorX = startX + width;
   level.endlessChunkCount++;
 
-  // Periodically prune far-behind entities for silky performance
   const cutoff = level.endlessCursorX - 2800;
   if (level.platforms.length > 26) {
     level.platforms = level.platforms.filter((p) => p.x + p.w > cutoff);
     level.hammers = level.hammers.filter((h) => h.x > cutoff);
     level.bananas = level.bananas.filter((b) => b.x > cutoff);
+    level.cones = level.cones.filter((cn) => cn.x > cutoff);
+    level.powerups = level.powerups.filter((pw) => !pw.collected && pw.x > cutoff);
     level.trampolines = level.trampolines.filter((t) => t.x + t.w > cutoff);
     level.bumpers = level.bumpers.filter((bm) => bm.x > cutoff);
     level.ballSpawners = level.ballSpawners.filter((sp) => sp.x > cutoff);
     level.coins = level.coins.filter((c) => !c.collected && c.x > cutoff);
+    level.puddles = level.puddles.filter((pd) => pd.x > cutoff);
   }
 }
 

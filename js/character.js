@@ -42,6 +42,9 @@ export function createCharacterState(x, y) {
     sweatTimer: 0,
     lastSafePos: { x, y },
     lastFailReason: 'Forgot how gravity works.',
+    // Power-ups
+    squeakyTimer: 0,
+    plotArmor: false,
   };
 }
 
@@ -50,22 +53,23 @@ export function triggerSquash(p, targetX, targetY) {
   p.squashY = targetY;
 }
 
-export function applySpringWobble(p, dt, time) {
+export function applySpringWobble(p, dt, time, extraWobble = false) {
+  const wobMult = extraWobble ? 1.55 : 1.0;
   // Body tilt tracks horizontal acceleration & ice slide
   const targetTilt = p.ragdollTimer > 0
     ? 0
-    : Math.max(-0.42, Math.min(0.42, p.vx * 0.00095 + (p.slipTimer > 0 ? Math.sin(time * 28) * 0.35 : 0)));
-  const kTilt = 95;
-  const dTilt = 10;
+    : Math.max(-0.55, Math.min(0.55, p.vx * 0.00095 * wobMult + (p.slipTimer > 0 ? Math.sin(time * 28) * 0.35 : 0)));
+  const kTilt = extraWobble ? 68 : 95;
+  const dTilt = extraWobble ? 6.2 : 10;
   p.tiltV += (kTilt * (targetTilt - p.tilt) - dTilt * p.tiltV) * dt;
   p.tilt += p.tiltV * dt;
 
   // Oversized bobble head spring (lags comically behind movement!)
   const targetHead = p.ragdollTimer > 0
     ? Math.sin(time * 26) * 0.45
-    : Math.max(-0.55, Math.min(0.55, -p.vx * 0.0008 + Math.sin(p.walkPhase) * (Math.abs(p.vx) > 20 && p.grounded ? 0.14 : 0.03)));
-  const kHead = 135;
-  const dHead = 9.5;
+    : Math.max(-0.7, Math.min(0.7, (-p.vx * 0.0008 + Math.sin(p.walkPhase) * (Math.abs(p.vx) > 20 && p.grounded ? 0.14 : 0.03)) * wobMult));
+  const kHead = extraWobble ? 95 : 135;
+  const dHead = extraWobble ? 5.5 : 9.5;
   p.headV += (kHead * (targetHead - p.headAngle) - dHead * p.headV) * dt;
   p.headAngle += p.headV * dt;
   p.headOffX = Math.sin(p.headAngle) * 5;
@@ -150,10 +154,28 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
   const bellyColor = isGhost ? '#dbeafe' : outfit.belly;
   const headColor = isGhost ? '#bae6fd' : outfit.head;
   const limbColor = isGhost ? '#93c5fd' : outfit.limb;
-  const shoeColor = isGhost ? '#38bdf8' : outfit.shoe;
-  const strapColor = isGhost ? '#ffffff' : outfit.strap;
+  const hasSqueaky = !isGhost && !opts.preview && p.squeakyTimer > 0;
+  const shoeColor = isGhost ? '#38bdf8' : (hasSqueaky ? '#ff2a5f' : outfit.shoe);
+  const strapColor = isGhost ? '#ffffff' : (hasSqueaky ? '#fde047' : outfit.strap);
 
-  // Royal cape behind torso
+  // Inflatable T-Rex chubby tail!
+  if (outfit.id === 'trex' && !isGhost) {
+    const tailWag = Math.sin(time * 9 + p.walkPhase) * 4;
+    ctx.save();
+    ctx.fillStyle = outfit.body;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = strokeW;
+    ctx.beginPath();
+    ctx.moveTo(-p.facing * 8, -22);
+    ctx.quadraticCurveTo(-p.facing * 32, -20 + tailWag, -p.facing * 34, -10 + tailWag);
+    ctx.quadraticCurveTo(-p.facing * 24, -6, -p.facing * 6, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Royal / Cardboard cape behind torso
   if (outfit.cape && !isGhost) {
     const capeWave = Math.sin(time * 10 + p.walkPhase) * 6 - p.vx * 0.03;
     ctx.save();
@@ -170,7 +192,7 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.restore();
   }
 
-  // Legs + iconic chunky Flip-Flops!
+  // Legs + iconic chunky Flip-Flops (or bright Squeaky Boots!)
   const speed = Math.abs(p.vx);
   const legSwing = p.ragdollTimer > 0
     ? Math.sin(time * 28) * 14
@@ -197,50 +219,57 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.lineTo(footX, fy);
     ctx.stroke();
 
-    // Flip-flop sandal
     ctx.translate(footX + p.facing * 3, fy + 2);
     ctx.rotate(p.ragdollTimer > 0 ? phaseSign * 0.7 : (!p.grounded ? phaseSign * 0.35 : -lift * 0.05 * p.facing));
     ctx.fillStyle = shoeColor;
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(-9, -2, 18, 8, 4);
-    ctx.fill();
-    ctx.stroke();
-    // Sandal strap
-    ctx.strokeStyle = strapColor;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-4, -1);
-    ctx.quadraticCurveTo(p.facing * 3, -7, 6, -1);
-    ctx.stroke();
+    if (hasSqueaky) {
+      // Chunky goofy Squeaky Boots!
+      ctx.beginPath();
+      ctx.roundRect(-10, -8, 20, 14, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-8, -2, 16, 4);
+    } else {
+      ctx.beginPath();
+      ctx.roundRect(-9, -2, 18, 8, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = strapColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, -1);
+      ctx.quadraticCurveTo(p.facing * 3, -7, 6, -1);
+      ctx.stroke();
+    }
     ctx.restore();
   };
 
   drawLeg(-7, -legSwing, legLiftL, -1);
   drawLeg(7, legSwing, legLiftR, 1);
 
-  // Back arm
+  // Arms (extra stubby & hilarious for Inflatable T-Rex!)
+  const armLen = outfit.id === 'trex' ? 0.55 : 1;
   const drawArm = (shoulderX, angle, isFront) => {
     ctx.save();
     ctx.translate(shoulderX, -31);
     ctx.rotate(angle);
+    ctx.scale(armLen, armLen);
     ctx.lineCap = 'round';
-    // Outline
     ctx.strokeStyle = ink;
     ctx.lineWidth = 11;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.quadraticCurveTo(isFront ? 6 : -6, 9, isFront ? 9 : -9, 17);
     ctx.stroke();
-    // Fill
     ctx.strokeStyle = limbColor;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.quadraticCurveTo(isFront ? 6 : -6, 9, isFront ? 9 : -9, 17);
     ctx.stroke();
-    // Cute mitten hand
     ctx.fillStyle = headColor;
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.3;
@@ -253,20 +282,59 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
 
   drawArm(-11, p.armWaveL + 0.55, false);
 
-  // Chubby bean torso
+  // Torso (boxy for Cardboard Knight, extra plump for T-Rex, bean otherwise)
   ctx.fillStyle = bodyColor;
   ctx.strokeStyle = ink;
   ctx.lineWidth = strokeW;
-  ctx.beginPath();
-  ctx.roundRect(-14, -36, 28, 25, 13);
-  ctx.fill();
-  ctx.stroke();
+  if (outfit.id === 'cardboard' && !isGhost) {
+    ctx.beginPath();
+    ctx.roundRect(-16, -37, 32, 27, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Packing tape strip & red stamp
+    ctx.fillStyle = '#f5ebe0';
+    ctx.fillRect(-16, -37, 32, 6);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-7, -23, 14, 4);
+  } else if (outfit.id === 'trex' && !isGhost) {
+    ctx.beginPath();
+    ctx.ellipse(0, -23, 18, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = bellyColor;
+    ctx.beginPath();
+    ctx.ellipse(p.facing * 4, -22, 9, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.roundRect(-14, -36, 28, 25, 13);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = bellyColor;
+    ctx.beginPath();
+    ctx.ellipse(p.facing * 2, -23, 8, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Belly patch
-  ctx.fillStyle = bellyColor;
-  ctx.beginPath();
-  ctx.ellipse(p.facing * 2, -23, 8, 8.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Cool Guy slick suit lapel & red tie
+  if (outfit.id === 'coolguy' && !isGhost) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-6, -35);
+    ctx.lineTo(6, -35);
+    ctx.lineTo(0, -20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(-2, -34);
+    ctx.lineTo(2, -34);
+    ctx.lineTo(3, -21);
+    ctx.lineTo(0, -17);
+    ctx.lineTo(-3, -21);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Safety vest reflective stripes for Builder outfit
   if (outfit.id === 'builder' && !isGhost) {
@@ -417,6 +485,26 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.stroke();
     }
 
+    // Cool Guy oversized sunglasses
+    if (outfit.hat === 'coolshades' && !isGhost) {
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(ex - 13.5, ey - 5.5, 12, 10, 3);
+      ctx.roundRect(ex + 1.5, ey - 5.5, 12, 10, 3);
+      ctx.fill();
+      ctx.stroke();
+      // White glare slash
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(ex - 10, ey - 3, 3, 5);
+      ctx.fillRect(ex + 5, ey - 3, 3, 5);
+      ctx.beginPath();
+      ctx.moveTo(ex - 1.5, ey - 1);
+      ctx.lineTo(ex + 1.5, ey - 1);
+      ctx.stroke();
+    }
+
     // Mouth
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.4;
@@ -467,6 +555,28 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
   }
 
   ctx.restore();
+
+  // Golden Plot Armor Bubble shield!
+  if (!isGhost && !opts.preview && p.plotArmor) {
+    ctx.save();
+    const pulse = 1 + Math.sin(time * 7) * 0.05;
+    ctx.translate(0, -30);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.16)';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 33, -2.5, -1.6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -481,13 +591,55 @@ function drawOutfitHat(ctx, outfit, ink, time, facing, vx) {
     ctx.roundRect(-15, -18, 30, 6.5, 3);
     ctx.fill();
     ctx.stroke();
-    // Flapping ribbon tail
     const flutter = Math.sin(time * 14) * 3.5;
     ctx.beginPath();
     ctx.moveTo(-facing * 14, -15);
     ctx.lineTo(-facing * 24, -12 + flutter);
     ctx.lineTo(-facing * 20, -18 + flutter * 0.6);
     ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit.hat === 'cone') {
+    // Striped orange Traffic Cone Head!
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.roundRect(-18, -16, 36, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-12, -16);
+    ctx.lineTo(-4, -40);
+    ctx.lineTo(4, -40);
+    ctx.lineTo(12, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-7.5, -28, 15, 5.5);
+  } else if (outfit.hat === 'cardboard') {
+    // Taped cardboard box knight helmet with visor slit!
+    ctx.fillStyle = '#d4a373';
+    ctx.beginPath();
+    ctx.roundRect(-17, -26, 34, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f5ebe0';
+    ctx.fillRect(-17, -26, 34, 5);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-10, -15, 20, 6);
+  } else if (outfit.hat === 'trex') {
+    // Goofy inflatable dino ridges & nose bump
+    ctx.fillStyle = '#facc15';
+    for (let i = 0; i < 3; i++) {
+      const a = -2.2 + i * 0.45;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 16 * -facing, -6 + Math.sin(a) * 16, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.roundRect(facing > 0 ? 4 : -18, -15, 14, 10, 5);
     ctx.fill();
     ctx.stroke();
   } else if (outfit.hat === 'hardhat') {

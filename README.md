@@ -6,16 +6,21 @@ A colorful, slapstick physics obstacle-course browser game built with vanilla HT
 
 ## Features
 
-- **Spring-Physics Wobbly Character** — Bean torso lean, bobble head, flailing noodle arms, expressive googly eyes, squash-and-stretch, flip-flops, and hilarious ragdoll tumbles!
-- **Goofy Obstacles** — Giant swinging hammers, banana peels, slippery soap floors, trampolines, comedy bounce walls, pinball bumpers, crumbling planks, moving platforms, and rolling beach balls / boulders / wrecking balls.
+- **Spring-Physics Wobbly Character** — Bean torso lean, bobble head, flailing noodle arms, expressive googly eyes, squash-and-stretch, flip-flops, and bouncy ragdoll tumbles!
+- **Meme Disasters & Unreliable City Hazards**
+  - **Dramatic Death Cards** — 0.5s grayscale zoom-in freeze-frame with rotating captions (`SKILL ISSUE`, `HE'S COOKED`, `EMOTIONAL DAMAGE`, `BRO THOUGHT HE WAS HIM`, `CLIP THAT`) on hammer launches and wipeouts.
+  - **Fake Finish Line** — Cardboard ribbon right before the real finish gate that tips over to reveal `JK — 10 MORE METERS` (right next to a hammer!).
+  - **Absurd Props** — Rogue shopping carts, giant pigeon flocks dropping slippery splat puddles, aggressive charging traffic cones, flickering `999ms LAG` platforms, and suspiciously placed banana peels.
+  - **Tombstone Markers** — Bot tombstones and persisted player death tombstones with funny epitaphs.
+- **Meme SFX Pack (with Mute Toggle)** — Vine Boom on big hits/death cards, cartoon bonk on hammers, rubber duck squeak on trampolines, Windows-style error chime on respawn, sad-yet-triumphant kazoo fanfare on victory, and squeaky boots steps!
+- **Chaos Score & Shareable Wipeout Cards** — Chaining hazards (`Hammer Hit → Wall Bounce → Banana Slip`) awards bonus **Clout** coins. Win and fail screens render screenshot-ready summary cards with **Copy Summary** and **Save Card PNG** export.
+- **11 Unlockable Outfits & Power-Ups** — Includes *Traffic Cone Head*, *Cardboard Knight*, *Inflatable T-Rex* (extra wobbly springs), *Giant Banana* (2× slip chaos & Clout), and *Cool Guy*, plus **Squeaky Boots** and **Plot Armor Bubble** power-ups!
+- **Daily "Cursed City" Modifier** — Rotates daily (*Floor Is Soap*, *Tiny Gravity*, *2× Hammers*, or *Coins Are Bananas*) with a `1.5×` coin bonus when enabled.
 - **Game Modes**
-  - **City Run** — 5 handcrafted, escalating obstacle courses (`Wobble Blvd`, `Hammer Alley`, `Slip & Yeet`, `Spring Disaster`, `Grand Catastrophe`).
+  - **City Run** — 5 escalating obstacle courses (`Wobble Blvd`, `Hammer Alley`, `Slip & Yeet`, `Spring Disaster`, `Grand Catastrophe`).
   - **Endless Chaos** — Procedurally generated infinite courses with rising difficulty tiers.
   - **Time Trial** — Centisecond stopwatch, Bronze/Silver/Gold medals, and ghost playback of your best run.
   - **Friend Race** — Teased as an upcoming multiplayer update.
-- **Coins & Wobble Wardrobe** — Collect coins and unlock 8 animated outfits saved in `localStorage`.
-- **Procedural Silly Audio** — Slide whistles, jaw-harp trampoline boings, hammer bonks, flip-flop footsteps, coin combos, and an upbeat toy marimba music loop (no external audio assets required).
-- **Desktop & Mobile Controls** — Keyboard (`A/D` or `←/→`, `Space`/`↑`/`W`, `R`, `Esc`/`P`, `M`) and automatic multi-touch thumb buttons on mobile.
 
 ## Play Locally
 

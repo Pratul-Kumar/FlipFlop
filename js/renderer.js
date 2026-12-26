@@ -3,8 +3,28 @@ import { drawCharacter, drawMiniStar } from './character.js';
 const INK = '#1e293b';
 
 export function renderWorld(ctx, w, h, state) {
-  const { level, camera, player, outfit, time, particles, callouts, ghostFrame } = state;
+  const {
+    level,
+    camera,
+    player,
+    outfit,
+    time,
+    particles,
+    callouts,
+    ghostFrame,
+    tombstones = [],
+    cursedModifier = null,
+    deathFreeze = null,
+  } = state;
   const theme = level.themeObj;
+  const bananaCoinsActive = cursedModifier && cursedModifier.id === 'banana_coins';
+  const allSoapActive = cursedModifier && cursedModifier.id === 'soap';
+
+  ctx.save();
+  // Dramatic grayscale freeze-frame filter on death/hammer launch!
+  if (deathFreeze && deathFreeze.timer > 0) {
+    ctx.filter = 'grayscale(100%) contrast(1.18)';
+  }
 
   // 1. Bright daytime gradient sky
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -20,20 +40,21 @@ export function renderWorld(ctx, w, h, state) {
   // 2. Parallax clouds, balloons, hills & crooked badly-engineered city skyline!
   drawClouds(ctx, w, h, camera.x, time);
   drawBalloons(ctx, w, h, camera.x, time);
-  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72, 11);
+  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72);
   drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86);
 
   // 3. World Space
   ctx.save();
   const shakeX = (Math.random() - 0.5) * camera.shake;
   const shakeY = (Math.random() - 0.5) * camera.shake;
+  const freezeZoom = deathFreeze && deathFreeze.timer > 0 ? 1.24 : 1;
   ctx.translate(w * 0.5 + shakeX, h * 0.5 + shakeY);
-  ctx.scale(camera.zoom, camera.zoom);
+  ctx.scale(camera.zoom * freezeZoom, camera.zoom * freezeZoom);
   ctx.translate(-camera.x, -camera.y);
 
-  // Rail guides for moving platforms (drawn behind platforms)
+  // Rail guides for moving & lag spike platforms
   for (const p of level.platforms) {
-    if (p.type === 'moving') {
+    if (p.type === 'moving' || p.type === 'lag') {
       drawMovingTrack(ctx, p);
     }
   }
@@ -43,12 +64,22 @@ export function renderWorld(ctx, w, h, state) {
     drawSign(ctx, s, time);
   }
 
+  // Tombstone markers (bot + player deaths!)
+  for (const ts of tombstones) {
+    drawTombstone(ctx, ts, player);
+  }
+
   // Checkpoints
   for (const cp of level.checkpoints) {
     drawCheckpoint(ctx, cp, time);
   }
 
-  // Finish Gate!
+  // Fake Finish Line (cardboard trap!)
+  if (level.fakeFinish) {
+    drawFakeFinish(ctx, level.fakeFinish, time);
+  }
+
+  // Real Finish Gate!
   if (Number.isFinite(level.finishX)) {
     drawFinishGate(ctx, level.finishX, level.finishY, time);
   }
@@ -56,7 +87,12 @@ export function renderWorld(ctx, w, h, state) {
   // Platforms
   for (const p of level.platforms) {
     if (p.crumbled) continue;
-    drawPlatform(ctx, p, theme, time);
+    drawPlatform(ctx, p, theme, time, allSoapActive);
+  }
+
+  // Slippery pigeon splat puddles!
+  for (const pd of level.puddles) {
+    drawPuddle(ctx, pd, time);
   }
 
   // Trampolines
@@ -69,9 +105,17 @@ export function renderWorld(ctx, w, h, state) {
     drawBumper(ctx, bm, time);
   }
 
-  // Coins
+  // Power-ups (Squeaky Boots & Plot Armor Bubble)
+  for (const pw of level.powerups) {
+    if (!pw.collected) drawPowerup(ctx, pw, time);
+  }
+
+  // Coins (or disguised banana peels during Cursed City day!)
   for (const c of level.coins) {
-    if (!c.collected) drawCoin(ctx, c, time);
+    if (!c.collected) {
+      if (bananaCoinsActive) drawBananaCoinDisguise(ctx, c, time);
+      else drawCoin(ctx, c, time);
+    }
   }
 
   // Banana peels
@@ -79,14 +123,20 @@ export function renderWorld(ctx, w, h, state) {
     drawBanana(ctx, b, time);
   }
 
-  // Ball spawner pipes
+  // Aggressive Traffic Cones!
+  for (const cn of level.cones) {
+    drawAngryCone(ctx, cn, time);
+  }
+
+  // Ball/Cart spawner pipes
   for (const sp of level.ballSpawners) {
     drawSpawnerPipe(ctx, sp);
   }
 
-  // Rolling balls
+  // Rolling balls & rogue shopping carts
   for (const ball of level.balls) {
-    drawBall(ctx, ball);
+    if (ball.kind === 'cart') drawShoppingCart(ctx, ball, time);
+    else drawBall(ctx, ball);
   }
 
   // Ghost runner (Time Trial best run!)
@@ -114,12 +164,19 @@ export function renderWorld(ctx, w, h, state) {
       walkPhase: time * 10,
       expression: 'happy',
       isBlinking: false,
+      squeakyTimer: 0,
+      plotArmor: false,
     }, outfit, time, { ghost: true, alpha: 0.45 });
   }
 
   // Giant Swinging Hammers (foreground menace!)
   for (const hm of level.hammers) {
     drawHammer(ctx, hm);
+  }
+
+  // Giant Pigeons patrolling overhead!
+  for (const pg of level.pigeons) {
+    drawPigeon(ctx, pg, time);
   }
 
   // Player contact shadow
@@ -142,12 +199,53 @@ export function renderWorld(ctx, w, h, state) {
   drawCallouts(ctx, callouts);
 
   ctx.restore();
+  ctx.restore(); // end grayscale filter
+
+  // Dramatic Death Card Overlay (rendered crisp in color on top of grayscale!)
+  if (deathFreeze && deathFreeze.timer > 0) {
+    drawDramaticDeathCard(ctx, w, h, deathFreeze);
+  }
+}
+
+function drawDramaticDeathCard(ctx, w, h, df) {
+  ctx.save();
+  // Dark cinematic vignette
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.65);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.68)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Red/black dramatic banner near bottom-center
+  ctx.translate(w * 0.5, h * 0.72);
+  ctx.rotate(-0.045);
+  const scale = Math.min(1.12, 0.85 + (0.6 - df.timer) * 0.85);
+  ctx.scale(scale, scale);
+
+  const fontSize = Math.max(28, Math.min(54, w * 0.065));
+  ctx.font = `700 ${fontSize}px Fredoka, sans-serif`;
+  const textW = ctx.measureText(df.caption).width;
+  const padX = 34;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#ff2a5f';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(-(textW * 0.5 + padX), -fontSize * 0.72, textW + padX * 2, fontSize * 1.44, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(df.caption, 0, 2);
+
+  ctx.restore();
 }
 
 function drawSun(ctx, x, y, color, time) {
   ctx.save();
   ctx.translate(x, y);
-  // Subtle rotating rays
   ctx.rotate(time * 0.12);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
   for (let i = 0; i < 10; i++) {
@@ -200,7 +298,6 @@ function drawBalloons(ctx, w, h, camX, time) {
     const y = 135 + i * 36 + Math.sin(time * 0.9 + i * 2) * 14;
     ctx.save();
     ctx.translate(x, y);
-    // Basket
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -212,7 +309,6 @@ function drawBalloons(ctx, w, h, camX, time) {
     ctx.fillStyle = '#d97706';
     ctx.fillRect(-6, 28, 12, 9);
     ctx.strokeRect(-6, 28, 12, 9);
-    // Balloon
     ctx.fillStyle = colors[i % colors.length];
     ctx.beginPath();
     ctx.arc(0, 0, 19, 0, Math.PI * 2);
@@ -232,7 +328,6 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
   const count = Math.ceil(w / tileW) + 5;
   const baseY = h * baseRatio + 65;
 
-  // Distant rolling hill silhouette behind buildings
   ctx.fillStyle = farColor;
   ctx.beginPath();
   ctx.moveTo(0, h);
@@ -250,7 +345,7 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
     const bw = 68 + seed * 54;
     const bh = 95 + seed2 * 155;
     const bx = i * tileW - scrollX + 12;
-    const lean = (seed - 0.5) * 0.16; // Goofy badly-engineered leaning skyscrapers!
+    const lean = (seed - 0.5) * 0.16;
     const color = bldColors[Math.abs(i) % bldColors.length];
 
     ctx.save();
@@ -264,7 +359,6 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
     ctx.fill();
     ctx.stroke();
 
-    // Cute goofy windows
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     const cols = bw > 95 ? 3 : 2;
     const rows = Math.min(5, Math.floor((bh - 30) / 28));
@@ -295,7 +389,7 @@ function drawHills(ctx, w, h, scrollX, color, ratio) {
 
 function drawMovingTrack(ctx, p) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.35)';
+  ctx.strokeStyle = p.type === 'lag' ? 'rgba(236, 72, 153, 0.45)' : 'rgba(30, 41, 59, 0.35)';
   ctx.lineWidth = 4;
   ctx.setLineDash([8, 8]);
   ctx.beginPath();
@@ -305,8 +399,7 @@ function drawMovingTrack(ctx, p) {
   ctx.lineTo(cx + (p.moveX || 0), cy + (p.moveY || 0));
   ctx.stroke();
   ctx.setLineDash([]);
-  // Endcap dots
-  ctx.fillStyle = '#fef08a';
+  ctx.fillStyle = p.type === 'lag' ? '#22d3ee' : '#fef08a';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
   [[cx - (p.moveX || 0), cy - (p.moveY || 0)], [cx + (p.moveX || 0), cy + (p.moveY || 0)]].forEach(([dx, dy]) => {
@@ -318,7 +411,7 @@ function drawMovingTrack(ctx, p) {
   ctx.restore();
 }
 
-function drawPlatform(ctx, p, theme, time) {
+function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
   ctx.save();
   let ox = 0;
   let oy = 0;
@@ -332,15 +425,43 @@ function drawPlatform(ctx, p, theme, time) {
   ctx.lineWidth = 3.2;
   ctx.strokeStyle = INK;
 
+  if (p.type === 'lag') {
+    // Glitchy flickering "999ms LAG SPIKE" platform with ghost afterimage!
+    ctx.save();
+    ctx.globalAlpha = 0.32;
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.roundRect(p.lagGhostX, y, p.w, p.h, 10);
+    ctx.fill();
+    ctx.restore();
+
+    const flicker = Math.sin(time * 28) > 0.65 ? 0.68 : 1;
+    ctx.globalAlpha = flicker;
+    ctx.fillStyle = '#06b6d4';
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(x + 8, y + 5, p.w - 16, 7);
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 12px Fredoka, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('999ms LAG', x + p.w * 0.5, y + p.h * 0.62);
+    ctx.restore();
+    return;
+  }
+
+  const renderAsIce = p.type === 'ice' || (allSoapActive && p.type === 'solid');
+
   if (p.type === 'wall') {
-    // Goofy striped comedy wall ("OOPS" / "NOPE" / "BONK")
     ctx.fillStyle = '#ff6b6b';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 12);
     ctx.fill();
     ctx.stroke();
 
-    // Diagonal hazard stripes clip
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x + 2, y + 2, p.w - 4, p.h - 4, 10);
@@ -369,19 +490,16 @@ function drawPlatform(ctx, p, theme, time) {
       ctx.fillText(p.label, x + p.w * 0.5, y + p.h * 0.5);
       ctx.restore();
     }
-  } else if (p.type === 'ice') {
-    // Soapy/icy slippery deck
+  } else if (renderAsIce) {
     ctx.fillStyle = '#0284c7';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
     ctx.stroke();
-    // Glossy cyan top
     ctx.fillStyle = '#7dd3fc';
     ctx.beginPath();
     ctx.roundRect(x + 2, y + 2, p.w - 4, 24, [12, 12, 6, 6]);
     ctx.fill();
-    // Diagonal shine bars
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     for (let sx = x + 18; sx < x + p.w - 30; sx += 72) {
       ctx.beginPath();
@@ -392,7 +510,6 @@ function drawPlatform(ctx, p, theme, time) {
       ctx.closePath();
       ctx.fill();
     }
-    // Cute soap bubbles rising along edge
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     for (let bx = x + 30; bx < x + p.w - 20; bx += 68) {
       const by = y - 6 - ((time * 22 + bx) % 18);
@@ -401,13 +518,11 @@ function drawPlatform(ctx, p, theme, time) {
       ctx.fill();
     }
   } else if (p.type === 'crumble') {
-    // Sketchy cracked plank
     ctx.fillStyle = p.crumbleTimer > 0 ? '#fca5a5' : '#d97706';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 8);
     ctx.fill();
     ctx.stroke();
-    // Crack zigzag
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -416,7 +531,6 @@ function drawPlatform(ctx, p, theme, time) {
     ctx.lineTo(x + p.w * 0.46, y + 19);
     ctx.lineTo(x + p.w * 0.54, y + p.h - 2);
     ctx.stroke();
-    // Bolts
     ctx.fillStyle = '#fde047';
     [x + 12, x + p.w - 12].forEach((bx) => {
       ctx.beginPath();
@@ -425,7 +539,6 @@ function drawPlatform(ctx, p, theme, time) {
       ctx.stroke();
     });
   } else if (p.type === 'moving') {
-    // Steel girder moving platform with arrows
     ctx.fillStyle = '#fbbf24';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 10);
@@ -433,7 +546,6 @@ function drawPlatform(ctx, p, theme, time) {
     ctx.stroke();
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(x + 6, y + 4, p.w - 12, 8);
-    // Hazard ticks
     ctx.fillStyle = INK;
     for (let tx = x + 16; tx < x + p.w - 16; tx += 22) {
       ctx.beginPath();
@@ -444,27 +556,20 @@ function drawPlatform(ctx, p, theme, time) {
       ctx.fill();
     }
   } else {
-    // Standard chunky toy-city ground block
     ctx.fillStyle = theme.deckSide;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
     ctx.stroke();
-
-    // Soft brick pattern
     ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
     for (let by = y + 42; by < y + Math.min(p.h, 180); by += 36) {
       ctx.fillRect(x + 10, by, p.w - 20, 4);
     }
-
-    // Chunky grass/deck top cap
     ctx.fillStyle = theme.deckTop;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, 26, [14, 14, 8, 8]);
     ctx.fill();
     ctx.stroke();
-
-    // Specular plastic sheen
     ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.beginPath();
     ctx.roundRect(x + 10, y + 5, Math.max(10, p.w - 20), 6, 3);
@@ -478,13 +583,11 @@ function drawSign(ctx, s, time) {
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.rotate(Math.sin(time * 2.1 + s.x * 0.01) * 0.045);
-  // Post
   ctx.fillStyle = '#92400e';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.fillRect(-5, -72, 10, 74);
   ctx.strokeRect(-5, -72, 10, 74);
-  // Board
   ctx.font = '700 13px Fredoka, sans-serif';
   const tw = Math.max(66, ctx.measureText(s.text).width + 20);
   ctx.fillStyle = '#fef08a';
@@ -499,6 +602,300 @@ function drawSign(ctx, s, time) {
   ctx.restore();
 }
 
+function drawTombstone(ctx, ts, player) {
+  ctx.save();
+  ctx.translate(ts.x, ts.y);
+  ctx.rotate(-0.06);
+  ctx.fillStyle = '#94a3b8';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-14, 0);
+  ctx.lineTo(-14, -22);
+  ctx.arc(0, -22, 14, Math.PI, 0);
+  ctx.lineTo(14, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '700 9px Fredoka, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('RIP', 0, -14);
+
+  // Show funny epitaph bubble when player gets near!
+  if (Math.abs(player.x - ts.x) < 170) {
+    ctx.rotate(0.06);
+    ctx.font = '700 11px Fredoka, sans-serif';
+    const tw = ctx.measureText(ts.text).width + 16;
+    ctx.fillStyle = 'rgba(255, 253, 247, 0.95)';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-tw * 0.5, -62, tw, 22, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ts.text, 0, -51);
+  }
+  ctx.restore();
+}
+
+function drawFakeFinish(ctx, ff) {
+  ctx.save();
+  ctx.translate(ff.x, ff.y);
+
+  // Cheeky sign revealed behind cardboard ribbon!
+  if (ff.triggered) {
+    ctx.save();
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.fillRect(-4, -92, 8, 92);
+    ctx.strokeRect(-4, -92, 8, 92);
+    ctx.beginPath();
+    ctx.roundRect(-92, -128, 184, 42, 12);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.font = '700 15px Fredoka, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('JK — 10 MORE METERS', 0, -107);
+    ctx.restore();
+  }
+
+  // Cardboard finish arch that flops forward when triggered!
+  ctx.translate(0, 0);
+  ctx.rotate(ff.tipAngle || 0);
+  ctx.fillStyle = '#d4a373';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.fillRect(-38, -110, 12, 112);
+  ctx.strokeRect(-38, -110, 12, 112);
+  ctx.fillRect(26, -110, 12, 112);
+  ctx.strokeRect(26, -110, 12, 112);
+
+  // Sketchy taped cardboard banner
+  ctx.fillStyle = '#e9c499';
+  ctx.beginPath();
+  ctx.roundRect(-52, -138, 104, 34, 6);
+  ctx.fill();
+  ctx.stroke();
+  // Tape pieces
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.fillRect(-44, -142, 16, 10);
+  ctx.fillRect(28, -142, 16, 10);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '700 13px Fredoka, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FINISH??', 0, -121);
+  // Red ribbon across poles
+  if (!ff.triggered) {
+    ctx.fillStyle = '#ff2a5f';
+    ctx.fillRect(-30, -48, 60, 8);
+  }
+  ctx.restore();
+}
+
+function drawAngryCone(ctx, cn, time) {
+  ctx.save();
+  ctx.translate(cn.x, cn.y);
+  const tilt = cn.state === 'windup'
+    ? Math.sin(time * 42) * 0.22
+    : cn.state === 'charge'
+      ? cn.dir * 0.22
+      : Math.sin(time * 4 + cn.baseX) * 0.05;
+  ctx.rotate(tilt);
+
+  // Base
+  ctx.fillStyle = '#ea580c';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.roundRect(-20, -8, 40, 10, 4);
+  ctx.fill();
+  ctx.stroke();
+  // Cone body
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  ctx.moveTo(-16, -8);
+  ctx.lineTo(-5, -44);
+  ctx.lineTo(5, -44);
+  ctx.lineTo(16, -8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // White stripe
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(-11.5, -21);
+  ctx.lineTo(11.5, -21);
+  ctx.lineTo(8.5, -30);
+  ctx.lineTo(-8.5, -30);
+  ctx.closePath();
+  ctx.fill();
+  // Angry eyes & eyebrows!
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(-4.5, -16, 2.3, 0, Math.PI * 2);
+  ctx.arc(4.5, -16, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-8.5, -20);
+  ctx.lineTo(-2, -18);
+  ctx.moveTo(8.5, -20);
+  ctx.lineTo(2, -18);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawShoppingCart(ctx, b, time) {
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(Math.sin(time * 22) * 0.04);
+
+  // Wheels
+  [-16, 14].forEach((wx) => {
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(wx, 18, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+  // Handle bar (facing right because rolling left)
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(18, -14);
+  ctx.lineTo(28, -22);
+  ctx.stroke();
+  // Wire basket
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(-24, -14);
+  ctx.lineTo(20, -14);
+  ctx.lineTo(16, 10);
+  ctx.lineTo(-18, 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Grid lines
+  ctx.lineWidth = 1.6;
+  [-10, 0, 10].forEach((gx) => {
+    ctx.beginPath();
+    ctx.moveTo(gx, -14);
+    ctx.lineTo(gx - 2, 10);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawPigeon(ctx, pg, time) {
+  ctx.save();
+  ctx.translate(pg.x, pg.y);
+  ctx.scale(pg.vx >= 0 ? 1 : -1, 1);
+  const flap = Math.sin(time * 16 + pg.phase) * 14;
+
+  // Chubby gray pigeon body
+  ctx.fillStyle = '#94a3b8';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Wing
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(-6, -2);
+  ctx.quadraticCurveTo(-14, -22 + flap, 10, -10 + flap * 0.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Head & orange beak
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.arc(16, -8, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  ctx.moveTo(24, -10);
+  ctx.lineTo(32, -7);
+  ctx.lineTo(24, -4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Goofy eye
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(19, -10, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(20, -10, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPuddle(ctx, pd) {
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, pd.life / 1.5);
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(pd.x, pd.y, pd.r, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPowerup(ctx, pw, time) {
+  const bob = Math.sin(time * 4.5 + pw.bobPhase) * 6;
+  ctx.save();
+  ctx.translate(pw.x, pw.y + bob);
+
+  // Glowing halo
+  ctx.fillStyle = pw.kind === 'armor' ? 'rgba(253, 224, 71, 0.36)' : 'rgba(255, 42, 95, 0.3)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 26 + Math.sin(time * 6) * 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fffdf7';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = '18px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(pw.kind === 'armor' ? '🫧' : '🥾', 0, 1);
+  ctx.restore();
+}
+
+function drawBananaCoinDisguise(ctx, c, time) {
+  const bob = Math.sin(time * 4.2 + c.bobPhase) * 5;
+  ctx.save();
+  ctx.translate(c.x, c.y + bob);
+  ctx.scale(c.big ? 1.2 : 0.85, c.big ? 1.2 : 0.85);
+  ctx.rotate(Math.sin(time * 3 + c.bobPhase) * 0.18);
+  drawBanana(ctx, { x: 0, y: 8, flying: false }, time);
+  ctx.restore();
+}
+
 function drawTrampoline(ctx, t) {
   ctx.save();
   const cx = t.x + t.w * 0.5;
@@ -506,7 +903,6 @@ function drawTrampoline(ctx, t) {
   const squash = t.squash * 10;
   ctx.translate(cx, bottomY);
 
-  // Coiled spring
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -516,7 +912,6 @@ function drawTrampoline(ctx, t) {
   ctx.lineTo(16, -14 + squash * 0.7);
   ctx.stroke();
 
-  // Top bouncy pad
   ctx.fillStyle = '#ef4444';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
@@ -525,10 +920,8 @@ function drawTrampoline(ctx, t) {
   ctx.fill();
   ctx.stroke();
 
-  // Yellow stripe bullseye
   ctx.fillStyle = '#fde047';
   ctx.fillRect(-t.w * 0.26, -t.h + squash + 2, t.w * 0.52, 8);
-
   ctx.restore();
 }
 
@@ -563,14 +956,12 @@ function drawBanana(ctx, b, time) {
     ctx.rotate(b.frot);
   } else {
     ctx.translate(b.x, b.y);
-    // Tiny funny wiggle
     ctx.rotate(Math.sin(time * 4 + b.x) * 0.05);
   }
 
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.lineJoin = 'round';
-  // Left peel flap
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
   ctx.moveTo(0, -14);
@@ -579,7 +970,6 @@ function drawBanana(ctx, b, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Right peel flap
   ctx.beginPath();
   ctx.moveTo(0, -14);
   ctx.quadraticCurveTo(18, -12, 20, -1);
@@ -587,7 +977,6 @@ function drawBanana(ctx, b, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Center peel flap
   ctx.fillStyle = '#fde047';
   ctx.beginPath();
   ctx.moveTo(0, -16);
@@ -597,11 +986,9 @@ function drawBanana(ctx, b, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Brown stem tip
   ctx.fillStyle = '#713f12';
   ctx.fillRect(-2.5, -20, 5, 6);
   ctx.strokeRect(-2.5, -20, 5, 6);
-
   ctx.restore();
 }
 
@@ -609,7 +996,6 @@ function drawHammer(ctx, hm) {
   ctx.save();
   ctx.translate(hm.x, hm.y);
 
-  // Subtle dashed swing arc so players can read the danger zone
   ctx.save();
   ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
   ctx.lineWidth = 3;
@@ -619,10 +1005,8 @@ function drawHammer(ctx, hm) {
   ctx.stroke();
   ctx.restore();
 
-  // Swinging shaft + head
   ctx.save();
   ctx.rotate(hm.angle);
-  // Handle shaft
   ctx.fillStyle = '#fde68a';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.2;
@@ -631,7 +1015,6 @@ function drawHammer(ctx, hm) {
   ctx.fill();
   ctx.stroke();
 
-  // Giant cartoon mallet head!
   const hw = hm.headW;
   const hh = hm.headH;
   ctx.fillStyle = hm.color || '#ef4444';
@@ -640,7 +1023,6 @@ function drawHammer(ctx, hm) {
   ctx.fill();
   ctx.stroke();
 
-  // Yellow bouncy end caps
   ctx.fillStyle = '#fde047';
   ctx.beginPath();
   ctx.roundRect(-hw * 0.5, hm.length - hh * 0.5 + 3, 14, hh - 6, [10, 2, 2, 10]);
@@ -648,12 +1030,10 @@ function drawHammer(ctx, hm) {
   ctx.fill();
   ctx.stroke();
 
-  // Gloss shine
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.fillRect(-hw * 0.28, hm.length - hh * 0.5 + 7, hw * 0.56, 7);
   ctx.restore();
 
-  // Pivot hub
   ctx.fillStyle = '#cbd5e1';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.2;
@@ -666,7 +1046,6 @@ function drawHammer(ctx, hm) {
   ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-
   ctx.restore();
 }
 
@@ -680,7 +1059,6 @@ function drawSpawnerPipe(ctx, sp) {
   ctx.roundRect(-18, -32, 54, 64, 10);
   ctx.fill();
   ctx.stroke();
-  // Dark mouth facing left
   ctx.fillStyle = '#1e293b';
   ctx.beginPath();
   ctx.ellipse(-18, 0, 10, 28, 0, 0, Math.PI * 2);
@@ -722,17 +1100,14 @@ function drawBall(ctx, b) {
     ctx.arc(0, 0, b.r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Yellow hazard band
     ctx.fillStyle = '#facc15';
     ctx.fillRect(-b.r + 3, -6, (b.r - 3) * 2, 12);
     ctx.strokeRect(-b.r + 3, -6, (b.r - 3) * 2, 12);
-    // Specular highlight
     ctx.fillStyle = 'rgba(255,255,255,0.28)';
     ctx.beginPath();
     ctx.arc(-b.r * 0.3, -b.r * 0.35, b.r * 0.25, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Cartoon boulder
     ctx.fillStyle = '#94a3b8';
     ctx.beginPath();
     ctx.arc(0, 0, b.r, 0, Math.PI * 2);
@@ -744,7 +1119,6 @@ function drawBall(ctx, b) {
     ctx.arc(b.r * 0.3, -b.r * 0.25, b.r * 0.22, 0, Math.PI * 2);
     ctx.fill();
   }
-
   ctx.restore();
 }
 
@@ -755,14 +1129,12 @@ function drawCoin(ctx, c, time) {
 
   ctx.save();
   ctx.translate(c.x, c.y + bob);
-  // Subtle sparkle glow for big coins
   if (c.big) {
     ctx.fillStyle = 'rgba(253, 224, 71, 0.38)';
     ctx.beginPath();
     ctx.arc(0, 0, r + 7 + Math.sin(time * 7) * 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
-
   ctx.scale(Math.max(0.28, spin), 1);
   ctx.fillStyle = c.big ? '#facc15' : '#ffd43b';
   ctx.strokeStyle = INK;
@@ -771,7 +1143,6 @@ function drawCoin(ctx, c, time) {
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-
   if (c.big) {
     drawMiniStar(ctx, 0, 0, 9.5, '#fffbeb', INK);
   } else {
@@ -787,15 +1158,12 @@ function drawCoin(ctx, c, time) {
 function drawCheckpoint(ctx, cp, time) {
   ctx.save();
   ctx.translate(cp.x, cp.y);
-
-  // Pole
   ctx.fillStyle = '#e2e8f0';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.fillRect(-4, -84, 8, 86);
   ctx.strokeRect(-4, -84, 8, 86);
 
-  // Flag
   const flap = Math.sin(time * (cp.activated ? 10 : 3) + cp.x) * 4;
   ctx.fillStyle = cp.activated ? '#22c55e' : '#f97316';
   ctx.beginPath();
@@ -806,7 +1174,6 @@ function drawCheckpoint(ctx, cp, time) {
   ctx.fill();
   ctx.stroke();
 
-  // Checkmark when active
   if (cp.activated) {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 3;
@@ -817,8 +1184,6 @@ function drawCheckpoint(ctx, cp, time) {
     ctx.lineTo(26, -72);
     ctx.stroke();
   }
-
-  // Cone base
   ctx.fillStyle = cp.activated ? '#4ade80' : '#fb923c';
   ctx.beginPath();
   ctx.moveTo(-14, 0);
@@ -828,15 +1193,12 @@ function drawCheckpoint(ctx, cp, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-
   ctx.restore();
 }
 
 function drawFinishGate(ctx, x, y, time) {
   ctx.save();
   ctx.translate(x, y);
-
-  // Twin striped pillars
   const pillar = (px) => {
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = INK;
@@ -851,7 +1213,6 @@ function drawFinishGate(ctx, x, y, time) {
   pillar(-58);
   pillar(36);
 
-  // Checkered overhead banner!
   ctx.fillStyle = '#fff';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.5;
@@ -870,7 +1231,6 @@ function drawFinishGate(ctx, x, y, time) {
     }
   }
 
-  // Golden spinning pinwheel topper
   ctx.save();
   ctx.translate(0, -225);
   ctx.rotate(time * 2.5);
@@ -890,7 +1250,6 @@ function drawFinishGate(ctx, x, y, time) {
   }
   ctx.restore();
 
-  // Floating "FINISH" label pill
   ctx.fillStyle = '#fde047';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
@@ -903,7 +1262,6 @@ function drawFinishGate(ctx, x, y, time) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('FINISH!', 0, -137 + Math.sin(time * 4) * 3);
-
   ctx.restore();
 }
 

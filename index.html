@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Flip Flop City — Wobble. Fall. Get back up. Become a legend.</title>
-  <meta name="description" content="A colorful, hilarious physics obstacle course game. Run, jump, slip on banana peels, get launched by giant hammers, collect coins, unlock outfits, and survive Flip Flop City!">
+  <meta name="description" content="A colorful, hilarious physics obstacle course game. Run, jump, slip on banana peels, get launched by giant hammers, collect coins, unlock meme outfits, and survive Flip Flop City!">
   <meta name="theme-color" content="#38bdf8">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff6b6b'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd93d' stroke='%231e293b' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%231e293b'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%231e293b' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,6 +27,8 @@
           </div>
           <span class="health-label" id="hud-health-label">100</span>
         </div>
+        <div class="hud-pill buff-pill hidden" id="hud-armor-pill">🫧 ARMOR</div>
+        <div class="hud-pill buff-pill buff-squeaky hidden" id="hud-squeaky-pill">🥾 0s</div>
       </div>
 
       <div class="hud-group hud-center">
@@ -53,11 +55,17 @@
           <span class="coin-dot" aria-hidden="true"></span>
           <span id="hud-coins-text">0</span>
         </div>
-        <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)">🔊</button>
+        <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
         <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">↺</button>
         <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc)">⏸</button>
       </div>
     </header>
+
+    <!-- Live Chaos Combo Toast -->
+    <div id="chaos-toast" class="chaos-toast hidden" aria-live="polite">
+      <div class="chaos-chain" id="chaos-toast-chain">Hammer → Wall → Banana</div>
+      <div class="chaos-clout" id="chaos-toast-clout">+180 CLOUT</div>
+    </div>
 
     <!-- Touch Controls (shown on touch devices or narrow screens during play) -->
     <div id="touch-controls" class="touch-controls hidden" aria-label="Touch controls">
@@ -70,7 +78,7 @@
       </div>
     </div>
 
-    <!-- Title Screen Overlay (transparent over live demo skyline) -->
+    <!-- Title Screen Overlay -->
     <main id="screen-title" class="screen overlay-title">
       <div class="title-top-bar">
         <div class="hud-pill coin-pill bank-pill">
@@ -78,8 +86,8 @@
           <span id="title-bank-coins">0</span>
         </div>
         <div class="title-top-actions">
-          <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music">🎵</button>
-          <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound">🔊</button>
+          <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music"></button>
+          <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound"></button>
         </div>
       </div>
 
@@ -110,6 +118,12 @@
           <button class="chip" data-quick-mode="timetrial" type="button">⏱️ Time Trial</button>
         </div>
 
+        <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
+          <span class="cursed-emoji" id="title-cursed-emoji">🧼</span>
+          <span id="title-cursed-text">DAILY CURSE: Floor Is Soap</span>
+          <span class="cursed-state" id="title-cursed-state">ON</span>
+        </button>
+
         <p class="control-hint" id="control-hint">
           <span>Move:</span> <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd>
           <span class="hint-sep">•</span>
@@ -124,7 +138,10 @@
     <section id="screen-modes" class="screen modal-backdrop hidden" aria-label="Game modes">
       <div class="modal-card modal-wide">
         <div class="modal-header">
-          <h2>Choose Your Disaster</h2>
+          <div>
+            <h2>Choose Your Disaster</h2>
+            <p class="modal-sub" id="modes-cursed-banner">Today's Curse: Floor Is Soap (1.5× Coins!)</p>
+          </div>
           <button class="icon-btn" id="btn-close-modes" type="button" aria-label="Close modes">✕</button>
         </div>
 
@@ -133,7 +150,7 @@
             <div class="mode-emoji">🏙️</div>
             <div class="mode-info">
               <h3>City Run</h3>
-              <p>5 goofy obstacle courses from Wobble Blvd to Grand Catastrophe.</p>
+              <p>5 cursed courses with fake finishes, angry cones & rogue carts.</p>
             </div>
             <span class="mode-badge" id="mode-city-progress">0/5</span>
           </button>
@@ -185,7 +202,7 @@
         <div class="modal-header">
           <div>
             <h2>Wobble Wardrobe</h2>
-            <p class="modal-sub">Spend your hard-bounced coins on dangerously stylish outfits.</p>
+            <p class="modal-sub">Spend your hard-bounced coins & Chaos Clout on absurd meme skins.</p>
           </div>
           <div class="wardrobe-head-right">
             <div class="hud-pill coin-pill">
@@ -222,14 +239,15 @@
       </div>
     </section>
 
-    <!-- Victory Modal -->
+    <!-- Victory Share Card Modal -->
     <section id="screen-win" class="screen modal-backdrop hidden" aria-label="Level complete">
-      <div class="modal-card modal-compact win-card">
+      <div class="modal-card modal-compact share-card win-card">
+        <div class="share-stamp">FLIP FLOP CITY • VERIFIED RUN</div>
         <div class="result-medal" id="win-medal">🏆</div>
         <h2 id="win-title">LEGENDARY!</h2>
         <p class="modal-sub verdict-line" id="win-verdict">Barely legal engineering survived!</p>
 
-        <div class="stats-row">
+        <div class="stats-row stats-row-4">
           <div class="stat-box">
             <span class="stat-label">TIME</span>
             <strong class="stat-val" id="win-time">00:00.00</strong>
@@ -242,9 +260,19 @@
             <span class="stat-label">BONKS</span>
             <strong class="stat-val" id="win-bonks">0</strong>
           </div>
+          <div class="stat-box">
+            <span class="stat-label">CLOUT</span>
+            <strong class="stat-val" id="win-clout">+0</strong>
+          </div>
         </div>
 
+        <div class="cause-line hidden" id="win-cursed-tag">CURSED BONUS: 1.5×</div>
         <div class="best-badge hidden" id="win-record-badge">✨ NEW RECORD!</div>
+
+        <div class="share-actions-row">
+          <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">📋 COPY</button>
+          <button class="btn btn-secondary btn-sm" id="btn-win-png" type="button">📸 SAVE CARD</button>
+        </div>
 
         <div class="modal-stack-btns">
           <button class="btn btn-primary" id="btn-win-next" type="button">NEXT LEVEL</button>
@@ -256,14 +284,15 @@
       </div>
     </section>
 
-    <!-- Fail / Game Over Modal -->
+    <!-- Fail / Wipeout Share Card Modal -->
     <section id="screen-fail" class="screen modal-backdrop hidden" aria-label="Wipeout">
-      <div class="modal-card modal-compact fail-card">
+      <div class="modal-card modal-compact share-card fail-card">
+        <div class="share-stamp fail-stamp">OFFICIAL WIPEOUT REPORT</div>
         <div class="result-medal" id="fail-emoji">💫</div>
-        <h2 id="fail-title">TOTAL WIPEOUT!</h2>
-        <p class="modal-sub verdict-line" id="fail-reason">Bonked by a giant hammer into next Tuesday.</p>
+        <h2 id="fail-title">SKILL ISSUE</h2>
+        <p class="modal-sub verdict-line" id="fail-reason">Cause of Death: Embarrassing Banana</p>
 
-        <div class="stats-row">
+        <div class="stats-row stats-row-4">
           <div class="stat-box">
             <span class="stat-label" id="fail-stat1-label">PROGRESS</span>
             <strong class="stat-val" id="fail-stat1-val">42%</strong>
@@ -276,9 +305,18 @@
             <span class="stat-label">BONKS</span>
             <strong class="stat-val" id="fail-bonks">3</strong>
           </div>
+          <div class="stat-box">
+            <span class="stat-label">CLOUT</span>
+            <strong class="stat-val" id="fail-clout">+0</strong>
+          </div>
         </div>
 
         <div class="best-badge hidden" id="fail-record-badge">🔥 NEW DISTANCE BEST!</div>
+
+        <div class="share-actions-row">
+          <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">📋 COPY</button>
+          <button class="btn btn-secondary btn-sm" id="btn-fail-png" type="button">📸 SAVE CARD</button>
+        </div>
 
         <div class="modal-stack-btns">
           <button class="btn btn-primary" id="btn-fail-retry" type="button">TRY AGAIN</button>

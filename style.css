@@ -1109,3 +1109,141 @@ kbd {
     height: 74px;
   }
 }
+
+/* ==================== MEME MECHANICS & SHARE CARD UI ==================== */
+.buff-pill {
+  background: #fef9c3;
+  color: var(--ink);
+  font-size: 0.82rem;
+  padding: 5px 11px;
+  animation: pulseWarn 0.7s ease-in-out infinite alternate;
+}
+
+.buff-squeaky {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+.chaos-toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0f172a;
+  color: #fff;
+  border: 3.5px solid #fde047;
+  border-radius: 18px;
+  padding: 8px 18px;
+  text-align: center;
+  box-shadow: 0 7px 0 rgba(15, 23, 42, 0.35);
+  z-index: 28;
+  pointer-events: none;
+  animation: modalPop 0.2s cubic-bezier(0.22, 1.35, 0.45, 1);
+}
+
+.chaos-chain {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #bae6fd;
+  letter-spacing: 0.02em;
+}
+
+.chaos-clout {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #fde047;
+}
+
+.cursed-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff1f2;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--ink);
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.cursed-pill:hover {
+  transform: translateY(-2px);
+}
+
+.cursed-pill.off {
+  background: #e2e8f0;
+  opacity: 0.82;
+}
+
+.cursed-state {
+  background: #ff2a5f;
+  color: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.7rem;
+}
+
+.cursed-pill.off .cursed-state {
+  background: #64748b;
+}
+
+.share-card {
+  max-width: 440px;
+}
+
+.share-stamp {
+  display: inline-block;
+  background: #22c55e;
+  color: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+}
+
+.fail-stamp {
+  background: #ff2a5f;
+}
+
+.stats-row-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.cause-line {
+  display: inline-block;
+  background: #fff1f2;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #be123c;
+  margin-bottom: 10px;
+}
+
+.share-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 480px) {
+  .stats-row-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
