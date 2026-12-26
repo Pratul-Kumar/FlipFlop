@@ -316,6 +316,29 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.fill();
   }
 
+  // Clearcoat metallic-flake shimmer on torso (High graphics mode)
+  if (!isGhost && opts.assets && opts.assets.patterns && opts.assets.patterns.flake && outfit.id !== 'cardboard') {
+    ctx.save();
+    ctx.beginPath();
+    if (outfit.id === 'trex') ctx.ellipse(0, -23, 17, 14, 0, 0, Math.PI * 2);
+    else ctx.roundRect(-13, -35, 26, 23, 12);
+    ctx.clip();
+    ctx.globalAlpha = 0.28;
+    const fx = Math.sin(time * 2.1 + p.x * 0.01) * 12;
+    ctx.translate(fx, 0);
+    ctx.fillStyle = opts.assets.patterns.flake;
+    ctx.fillRect(-30 - fx, -40, 60, 34);
+    ctx.restore();
+    // Crisp sunlit Fresnel rim on upper-right edge
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 253, 230, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(4, -25, 11.5, -1.1, 0.15);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Cool Guy slick suit lapel & red tie
   if (outfit.id === 'coolguy' && !isGhost) {
     ctx.fillStyle = '#ffffff';
@@ -373,12 +396,31 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
   ctx.fill();
   ctx.stroke();
 
-  // Soft glossy highlight on head
+  // Clearcoat flake shimmer & glossy dual specular on head
   if (!isGhost) {
-    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    if (opts.assets && opts.assets.patterns && opts.assets.patterns.flake) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, -6, 14.5, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.globalAlpha = 0.34;
+      const hx = Math.cos(time * 1.9 + p.x * 0.015) * 14;
+      const hy = Math.sin(time * 1.5) * 8;
+      ctx.translate(hx, hy);
+      ctx.fillStyle = opts.assets.patterns.flake;
+      ctx.fillRect(-24 - hx, -24 - hy, 48, 42);
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
     ctx.beginPath();
-    ctx.ellipse(-5, -13, 5.5, 3, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(-5, -13, 5.5, 2.9, -0.45, 0, Math.PI * 2);
     ctx.fill();
+    // Sunlit clearcoat rim arc
+    ctx.strokeStyle = 'rgba(255, 252, 220, 0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -6, 13.6, -1.25, -0.15);
+    ctx.stroke();
   }
 
   // Rosy cheeks

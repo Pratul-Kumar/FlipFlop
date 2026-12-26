@@ -15,6 +15,7 @@ const DEFAULT_SAVE = {
   cursedEnabled: true,
   sfxMuted: false,
   musicMuted: false,
+  quality: 'high',
 };
 
 export function loadSave() {

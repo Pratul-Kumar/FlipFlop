@@ -1,6 +1,20 @@
 import { drawCharacter, drawMiniStar } from './character.js';
+import { applyClearcoatFlake } from './graphics.js';
 
 const INK = '#1e293b';
+// Cached label widths to avoid expensive per-frame measureText() calls
+const textWidthCache = new Map();
+function getTextWidth(ctx, font, text) {
+  const key = `${font}|${text}`;
+  let w = textWidthCache.get(key);
+  if (w === undefined) {
+    ctx.font = font;
+    w = ctx.measureText(text).width;
+    if (textWidthCache.size > 200) textWidthCache.clear();
+    textWidthCache.set(key, w);
+  }
+  return w;
+}
 
 export function renderWorld(ctx, w, h, state) {
   const {
@@ -15,16 +29,24 @@ export function renderWorld(ctx, w, h, state) {
     tombstones = [],
     cursedModifier = null,
     deathFreeze = null,
+    assets = null,
+    quality = 'high',
   } = state;
   const theme = level.themeObj;
+  const highFx = quality === 'high' && !!assets;
   const bananaCoinsActive = cursedModifier && cursedModifier.id === 'banana_coins';
   const allSoapActive = cursedModifier && cursedModifier.id === 'soap';
 
-  ctx.save();
-  // Dramatic grayscale freeze-frame filter on death/hammer launch!
-  if (deathFreeze && deathFreeze.timer > 0) {
-    ctx.filter = 'grayscale(100%) contrast(1.18)';
-  }
+  const shakeX = camera.shake > 0.2 ? (Math.random() - 0.5) * camera.shake : 0;
+  const shakeY = camera.shake > 0.2 ? (Math.random() - 0.5) * camera.shake : 0;
+  const freezeZoom = deathFreeze && deathFreeze.timer > 0 ? 1.24 : 1;
+  const totalZoom = camera.zoom * freezeZoom;
+
+  // Visible world horizontal bounds for strict frustum culling (huge FPS win!)
+  const halfWorldW = (w * 0.5) / totalZoom + 180;
+  const minX = camera.x - halfWorldW;
+  const maxX = camera.x + halfWorldW;
+  const visible = (x, width = 60) => x + width >= minX && x - width <= maxX;
 
   // 1. Bright daytime gradient sky
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -34,113 +56,157 @@ export function renderWorld(ctx, w, h, state) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Sun with cheerful subtle rotating rays
-  drawSun(ctx, w * 0.82, h * 0.17, theme.sunColor, time);
+  // Sun with cached bloom sprite
+  const sunX = w * 0.82;
+  const sunY = h * 0.16;
+  drawSun(ctx, sunX, sunY, theme.sunColor, time, assets);
 
-  // 2. Parallax clouds, balloons, hills & crooked badly-engineered city skyline!
+  // Dreamy feathered volumetric God Rays (single cached pass behind foreground — ultra fast!)
+  if (highFx && assets.godRaySprite) {
+    drawGodRays(ctx, sunX, sunY, w, h, camera.x, time, assets.godRaySprite);
+  }
+
+  // 2. Parallax clouds, balloons, concrete-textured leaning skyline & hills
   drawClouds(ctx, w, h, camera.x, time);
   drawBalloons(ctx, w, h, camera.x, time);
-  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72);
-  drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86);
+  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72, highFx ? assets : null);
+  // Cascade 2: Broad atmospheric shadow band across distant hills
+  drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86, highFx);
+
+  // Decorative backlit translucent trees perched along the near hillside
+  if (assets) {
+    drawParallaxTrees(ctx, w, h, camera.x * 0.22, 0.86, time, assets);
+  }
 
   // 3. World Space
   ctx.save();
-  const shakeX = (Math.random() - 0.5) * camera.shake;
-  const shakeY = (Math.random() - 0.5) * camera.shake;
-  const freezeZoom = deathFreeze && deathFreeze.timer > 0 ? 1.24 : 1;
   ctx.translate(w * 0.5 + shakeX, h * 0.5 + shakeY);
-  ctx.scale(camera.zoom * freezeZoom, camera.zoom * freezeZoom);
+  ctx.scale(totalZoom, totalZoom);
   ctx.translate(-camera.x, -camera.y);
 
   // Rail guides for moving & lag spike platforms
   for (const p of level.platforms) {
-    if (p.type === 'moving' || p.type === 'lag') {
+    if ((p.type === 'moving' || p.type === 'lag') && visible(p.baseX, p.w + (p.moveX || 120))) {
       drawMovingTrack(ctx, p);
+    }
+  }
+
+  // Translucent world trees anchored behind solid platforms (Leaf Translucency + Cascade 1 shadow!)
+  if (assets) {
+    for (const p of level.platforms) {
+      if (p.type !== 'solid' || p.w < 300 || !visible(p.x, p.w)) continue;
+      const treeCount = p.w > 700 ? 2 : 1;
+      for (let ti = 0; ti < treeCount; ti++) {
+        const tx = p.x + 88 + ti * (p.w - 200);
+        if (!visible(tx, 120)) continue;
+        const sprite = assets.treeSprites[Math.abs(Math.floor(tx * 0.013)) % assets.treeSprites.length];
+        const sway = Math.sin(time * 1.8 + tx * 0.01) * 0.032;
+        // Cascade 1 angled directional tree shadow on deck
+        if (highFx) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+          ctx.beginPath();
+          ctx.ellipse(tx - 34, p.y + 4, 48, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(tx, p.y + 6);
+        ctx.rotate(sway);
+        ctx.drawImage(sprite, -sprite.width * 0.44, -sprite.height * 0.86, sprite.width * 0.88, sprite.height * 0.88);
+        ctx.restore();
+      }
     }
   }
 
   // Goofy billboard signs
   for (const s of level.signs) {
-    drawSign(ctx, s, time);
+    if (visible(s.x, 90)) drawSign(ctx, s, time, highFx ? assets : null);
   }
 
-  // Tombstone markers (bot + player deaths!)
+  // Tombstone markers (bot + player deaths)
   for (const ts of tombstones) {
-    drawTombstone(ctx, ts, player);
+    if (visible(ts.x, 120)) drawTombstone(ctx, ts, player, highFx);
   }
 
   // Checkpoints
   for (const cp of level.checkpoints) {
-    drawCheckpoint(ctx, cp, time);
+    if (visible(cp.x, 80)) drawCheckpoint(ctx, cp, time);
   }
 
-  // Fake Finish Line (cardboard trap!)
-  if (level.fakeFinish) {
-    drawFakeFinish(ctx, level.fakeFinish, time);
+  // Fake Finish Line
+  if (level.fakeFinish && visible(level.fakeFinish.x, 140)) {
+    drawFakeFinish(ctx, level.fakeFinish, highFx ? assets : null);
   }
 
-  // Real Finish Gate!
-  if (Number.isFinite(level.finishX)) {
-    drawFinishGate(ctx, level.finishX, level.finishY, time);
+  // Real Finish Gate
+  if (Number.isFinite(level.finishX) && visible(level.finishX, 140)) {
+    drawFinishGate(ctx, level.finishX, level.finishY, time, highFx ? assets : null);
   }
 
-  // Platforms
+  // Platforms (photoscanned-style cached textures + Cascade 1 underside shadow!)
   for (const p of level.platforms) {
-    if (p.crumbled) continue;
-    drawPlatform(ctx, p, theme, time, allSoapActive);
+    if (p.crumbled || !visible(p.x, p.w)) continue;
+    drawPlatform(ctx, p, theme, time, allSoapActive, highFx ? assets : null);
+    // Dynamic real-time planar reflection inside glossy soap/ice decks!
+    if (highFx && (p.type === 'ice' || (allSoapActive && p.type === 'solid'))) {
+      drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, assets);
+    }
   }
 
-  // Slippery pigeon splat puddles!
+  // Slippery pigeon splat puddles (with tiny dynamic sheen/reflection!)
   for (const pd of level.puddles) {
-    drawPuddle(ctx, pd, time);
+    if (visible(pd.x, pd.r + 20)) drawPuddle(ctx, pd, player, highFx);
   }
 
   // Trampolines
   for (const t of level.trampolines) {
-    drawTrampoline(ctx, t);
+    if (visible(t.x, t.w)) drawTrampoline(ctx, t, highFx ? assets : null, time);
   }
 
-  // Bumpers
+  // Bumpers (with Clearcoat Flake shimmer!)
   for (const bm of level.bumpers) {
-    drawBumper(ctx, bm, time);
+    if (visible(bm.x, bm.r + 16)) drawBumper(ctx, bm, highFx ? assets : null, time);
   }
 
-  // Power-ups (Squeaky Boots & Plot Armor Bubble)
+  // Power-ups
   for (const pw of level.powerups) {
-    if (!pw.collected) drawPowerup(ctx, pw, time);
+    if (!pw.collected && visible(pw.x, 40)) drawPowerup(ctx, pw, time);
   }
 
   // Coins (or disguised banana peels during Cursed City day!)
   for (const c of level.coins) {
-    if (!c.collected) {
+    if (!c.collected && visible(c.x, 30)) {
       if (bananaCoinsActive) drawBananaCoinDisguise(ctx, c, time);
-      else drawCoin(ctx, c, time);
+      else drawCoin(ctx, c, time, highFx ? assets : null);
     }
   }
 
   // Banana peels
   for (const b of level.bananas) {
-    drawBanana(ctx, b, time);
+    const bx = b.flying ? b.fx : b.x;
+    if (visible(bx, 40)) drawBanana(ctx, b, time);
   }
 
-  // Aggressive Traffic Cones!
+  // Aggressive Traffic Cones (with Cascade 1 angled shadow!)
   for (const cn of level.cones) {
-    drawAngryCone(ctx, cn, time);
+    if (visible(cn.x, 45)) drawAngryCone(ctx, cn, time, highFx);
   }
 
   // Ball/Cart spawner pipes
   for (const sp of level.ballSpawners) {
-    drawSpawnerPipe(ctx, sp);
+    if (visible(sp.x, 70)) drawSpawnerPipe(ctx, sp, highFx ? assets : null);
   }
 
   // Rolling balls & rogue shopping carts
   for (const ball of level.balls) {
-    if (ball.kind === 'cart') drawShoppingCart(ctx, ball, time);
-    else drawBall(ctx, ball);
+    if (!visible(ball.x, ball.r + 30)) continue;
+    if (ball.kind === 'cart') drawShoppingCart(ctx, ball, time, highFx);
+    else drawBall(ctx, ball, highFx ? assets : null, time);
   }
 
-  // Ghost runner (Time Trial best run!)
-  if (ghostFrame) {
+  // Ghost runner (Time Trial best run)
+  if (ghostFrame && visible(ghostFrame.x, 50)) {
     drawCharacter(ctx, {
       ...player,
       x: ghostFrame.x,
@@ -169,62 +235,137 @@ export function renderWorld(ctx, w, h, state) {
     }, outfit, time, { ghost: true, alpha: 0.45 });
   }
 
-  // Giant Swinging Hammers (foreground menace!)
+  // Giant Swinging Hammers (Cascade 1 shadow + Clearcoat metallic flake head!)
   for (const hm of level.hammers) {
-    drawHammer(ctx, hm);
+    if (visible(hm.x, hm.length + 60)) drawHammer(ctx, hm, highFx ? assets : null, time);
   }
 
-  // Giant Pigeons patrolling overhead!
+  // Giant Pigeons
   for (const pg of level.pigeons) {
-    drawPigeon(ctx, pg, time);
+    if (visible(pg.x, 55)) drawPigeon(ctx, pg, time);
   }
 
-  // Player contact shadow
-  if (player.grounded) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-    ctx.beginPath();
-    ctx.ellipse(player.x + player.w * 0.5, player.y + player.h + 1, 18 * player.squashX, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
+  // Cascaded Player Shadow (Cascade 0 sharp contact AO + Cascade 1 angled directional drop!)
+  drawCascadedPlayerShadow(ctx, player, level, highFx);
 
-  // The Star: Mr./Ms. Wobble!
-  drawCharacter(ctx, player, outfit, time);
+  // The Star: Mr./Ms. Wobble with Clearcoat Flake Shader!
+  drawCharacter(ctx, player, outfit, time, { assets: highFx ? assets : null });
 
   // Particles
   drawParticles(ctx, particles);
 
-  // Comic impact callouts ("BONK!", "YEET!", "BOING!")
+  // Comic impact callouts
   drawCallouts(ctx, callouts);
 
   ctx.restore();
-  ctx.restore(); // end grayscale filter
 
-  // Dramatic Death Card Overlay (rendered crisp in color on top of grayscale!)
+  // Fast zero-stall desaturation overlay for Dramatic Death Card (replaces slow ctx.filter!)
   if (deathFreeze && deathFreeze.timer > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
     drawDramaticDeathCard(ctx, w, h, deathFreeze);
   }
 }
 
+// Dynamic Planar Mirror Reflection inside glossy soap/ice surfaces!
+function drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, assets) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(p.x + 2, p.y + 2, p.w - 4, Math.min(92, p.h - 4), [12, 12, 4, 4]);
+  ctx.clip();
+
+  // Subtle wavy water/ice mirror tint
+  ctx.globalAlpha = 0.24;
+  ctx.translate(0, p.y * 2 + 12);
+  ctx.scale(1, -0.82);
+
+  // Reflect the player if near this surface
+  const pcx = player.x + player.w * 0.5;
+  if (pcx > p.x - 60 && pcx < p.x + p.w + 60 && player.y + player.h <= p.y + 18 && player.y + player.h > p.y - 240) {
+    const ripple = Math.sin(time * 9 + player.x * 0.08) * 3;
+    ctx.save();
+    ctx.translate(ripple, 0);
+    drawCharacter(ctx, player, outfit, time, { preview: true });
+    ctx.restore();
+  }
+
+  // Reflect nearby coins above this glossy deck
+  for (const c of level.coins) {
+    if (c.collected || c.x < p.x || c.x > p.x + p.w || c.y < p.y - 170) continue;
+    drawCoin(ctx, c, time, null);
+  }
+  ctx.restore();
+  void assets;
+}
+
+// 3-Tier Cascaded Player Shadows: Contact AO (Cascade 0) + Angled Sun Cast (Cascade 1)
+function drawCascadedPlayerShadow(ctx, player, level, highFx) {
+  const pcx = player.x + player.w * 0.5;
+  const footY = player.y + player.h;
+
+  let groundY = null;
+  for (const plat of level.platforms) {
+    if (plat.crumbled || plat.type === 'wall') continue;
+    if (pcx >= plat.x - 6 && pcx <= plat.x + plat.w + 6 && plat.y >= footY - 8 && plat.y <= footY + 260) {
+      if (groundY === null || plat.y < groundY) groundY = plat.y;
+    }
+  }
+  if (groundY === null) return;
+
+  const height = Math.max(0, groundY - footY);
+  const fade = Math.max(0.18, 1 - height / 260);
+
+  // Cascade 1: Angled soft cast shadow projecting away from upper-right sun!
+  if (highFx) {
+    ctx.save();
+    ctx.fillStyle = `rgba(15, 23, 42, ${0.18 * fade})`;
+    ctx.beginPath();
+    ctx.ellipse(pcx - 16 - height * 0.22, groundY + 4, (24 + height * 0.08) * player.squashX, 6.2, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Cascade 0: Crisp tight contact AO directly underneath flip-flops
+  ctx.save();
+  ctx.fillStyle = `rgba(15, 23, 42, ${0.32 * fade})`;
+  ctx.beginPath();
+  ctx.ellipse(pcx, groundY + 2, 16 * player.squashX * fade + 4, 4.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Fast pre-baked feathered God Rays sprite (no additive per-pixel lag!)
+function drawGodRays(ctx, sunX, sunY, w, h, camX, time, godRaySprite) {
+  ctx.save();
+  const sway = Math.sin(time * 0.45 + camX * 0.0004) * 0.035;
+  ctx.globalAlpha = 0.72 + Math.sin(time * 0.85) * 0.14;
+  ctx.translate(sunX, sunY);
+  ctx.rotate(sway);
+  const scaleW = Math.max(w * 1.15, 980);
+  const scaleH = Math.max(h * 1.18, 760);
+  ctx.drawImage(godRaySprite, -scaleW * 0.88, -scaleH * 0.1, scaleW, scaleH);
+  ctx.restore();
+}
+
 function drawDramaticDeathCard(ctx, w, h, df) {
   ctx.save();
-  // Dark cinematic vignette
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.65);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.68)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.72)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Red/black dramatic banner near bottom-center
   ctx.translate(w * 0.5, h * 0.72);
   ctx.rotate(-0.045);
   const scale = Math.min(1.12, 0.85 + (0.6 - df.timer) * 0.85);
   ctx.scale(scale, scale);
 
   const fontSize = Math.max(28, Math.min(54, w * 0.065));
-  ctx.font = `700 ${fontSize}px Fredoka, sans-serif`;
-  const textW = ctx.measureText(df.caption).width;
+  const font = `700 ${fontSize}px Fredoka, system-ui, sans-serif`;
+  const textW = getTextWidth(ctx, font, df.caption);
   const padX = 34;
 
   ctx.fillStyle = '#0f172a';
@@ -235,33 +376,36 @@ function drawDramaticDeathCard(ctx, w, h, df) {
   ctx.fill();
   ctx.stroke();
 
+  ctx.font = font;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(df.caption, 0, 2);
-
   ctx.restore();
 }
 
-function drawSun(ctx, x, y, color, time) {
+function drawSun(ctx, x, y, color, time, assets) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(time * 0.12);
+  if (assets && assets.sunGlow) {
+    ctx.drawImage(assets.sunGlow, -135, -135, 270, 270);
+  }
+  ctx.rotate(time * 0.09);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-  for (let i = 0; i < 10; i++) {
-    ctx.rotate((Math.PI * 2) / 10);
+  for (let i = 0; i < 8; i++) {
+    ctx.rotate(Math.PI * 0.25);
     ctx.beginPath();
-    ctx.moveTo(-10, -52);
-    ctx.lineTo(10, -52);
-    ctx.lineTo(0, -98);
+    ctx.moveTo(-9, -48);
+    ctx.lineTo(9, -48);
+    ctx.lineTo(0, -90);
     ctx.closePath();
     ctx.fill();
   }
   ctx.fillStyle = color;
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.arc(0, 0, 41, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
@@ -269,9 +413,9 @@ function drawSun(ctx, x, y, color, time) {
 
 function drawClouds(ctx, w, h, camX, time) {
   const span = w + 380;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 5; i++) {
     const speed = 10 + (i % 3) * 6;
-    const rawX = i * 270 - camX * (0.05 + (i % 2) * 0.03) + time * speed;
+    const rawX = i * 310 - camX * (0.05 + (i % 2) * 0.03) + time * speed;
     const x = ((rawX % span) + span) % span - 190;
     const y = 62 + (i % 3) * 58;
     const sc = 0.78 + (i % 3) * 0.22;
@@ -279,12 +423,17 @@ function drawClouds(ctx, w, h, camX, time) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(sc, sc);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    // Subtle sunlit top vs soft cool underside
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(-40, 7, 80, 21, 10);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.beginPath();
     ctx.arc(-28, 6, 22, 0, Math.PI * 2);
     ctx.arc(0, -8, 29, 0, Math.PI * 2);
     ctx.arc(28, 6, 21, 0, Math.PI * 2);
-    ctx.roundRect(-40, 2, 80, 24, 12);
+    ctx.roundRect(-40, 2, 80, 20, 10);
     ctx.fill();
     ctx.restore();
   }
@@ -314,7 +463,7 @@ function drawBalloons(ctx, w, h, camX, time) {
     ctx.arc(0, 0, 19, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.beginPath();
     ctx.ellipse(-6, -6, 5, 9, 0.3, 0, Math.PI * 2);
     ctx.fill();
@@ -322,16 +471,16 @@ function drawBalloons(ctx, w, h, camX, time) {
   }
 }
 
-function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
-  const tileW = 140;
-  const startIdx = Math.floor(scrollX / tileW) - 2;
-  const count = Math.ceil(w / tileW) + 5;
+function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio, assets) {
+  const tileW = 148;
+  const startIdx = Math.floor(scrollX / tileW) - 1;
+  const count = Math.ceil(w / tileW) + 3;
   const baseY = h * baseRatio + 65;
 
   ctx.fillStyle = farColor;
   ctx.beginPath();
   ctx.moveTo(0, h);
-  for (let x = 0; x <= w + 40; x += 40) {
+  for (let x = 0; x <= w + 48; x += 48) {
     const yy = baseY - 26 + Math.sin((x + scrollX * 0.4) * 0.008) * 28;
     ctx.lineTo(x, yy);
   }
@@ -342,7 +491,7 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
   for (let i = startIdx; i < startIdx + count; i++) {
     const seed = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
     const seed2 = Math.abs(Math.sin(i * 78.233) * 19283.23) % 1;
-    const bw = 68 + seed * 54;
+    const bw = 68 + seed * 56;
     const bh = 95 + seed2 * 155;
     const bx = i * tileW - scrollX + 12;
     const lean = (seed - 0.5) * 0.16;
@@ -357,9 +506,20 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
     ctx.beginPath();
     ctx.roundRect(-bw * 0.5, -bh, bw, bh + 120, [10, 10, 0, 0]);
     ctx.fill();
+    // Photoscanned-style concrete facade grain overlay
+    if (assets && assets.patterns.concrete) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.concrete;
+      ctx.fillRect(-bw * 0.5, -bh, bw, bh + 120);
+      // Cascade 2 side AO shadow (left side away from upper-right sun)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.09)';
+      ctx.fillRect(-bw * 0.5, -bh, bw * 0.28, bh + 120);
+      ctx.restore();
+    }
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     const cols = bw > 95 ? 3 : 2;
     const rows = Math.min(5, Math.floor((bh - 30) / 28));
     for (let r = 0; r < rows; r++) {
@@ -373,23 +533,59 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio) {
   }
 }
 
-function drawHills(ctx, w, h, scrollX, color, ratio) {
+function drawHills(ctx, w, h, scrollX, color, ratio, highFx) {
   const baseY = h * ratio;
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(0, h);
-  for (let x = 0; x <= w + 32; x += 32) {
+  for (let x = 0; x <= w + 48; x += 48) {
     const yy = baseY + Math.sin((x + scrollX) * 0.011) * 24 + Math.cos((x + scrollX) * 0.023) * 10;
     ctx.lineTo(x, yy);
   }
   ctx.lineTo(w, h);
   ctx.closePath();
   ctx.fill();
+
+  // Cascade 2: Soft atmospheric hill shade band
+  if (highFx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(6, 78, 59, 0.1)';
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w + 48; x += 48) {
+      const yy = baseY + 18 + Math.sin((x + scrollX) * 0.011) * 24;
+      ctx.lineTo(x, yy);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawParallaxTrees(ctx, w, h, scrollX, ratio, time, assets) {
+  const spacing = 290;
+  const startIdx = Math.floor(scrollX / spacing) - 1;
+  const count = Math.ceil(w / spacing) + 3;
+  const baseY = h * ratio;
+  for (let i = startIdx; i < startIdx + count; i++) {
+    const tx = i * spacing - scrollX + 40;
+    const ty = baseY + Math.sin((tx + scrollX) * 0.011) * 24 + 8;
+    const sprite = assets.treeSprites[Math.abs(i) % assets.treeSprites.length];
+    const sc = 0.56 + (Math.abs(i) % 2) * 0.1;
+    const sway = Math.sin(time * 1.4 + i) * 0.025;
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.translate(tx, ty);
+    ctx.rotate(sway);
+    ctx.drawImage(sprite, -sprite.width * 0.5 * sc, -sprite.height * 0.85 * sc, sprite.width * sc, sprite.height * sc);
+    ctx.restore();
+  }
 }
 
 function drawMovingTrack(ctx, p) {
   ctx.save();
-  ctx.strokeStyle = p.type === 'lag' ? 'rgba(236, 72, 153, 0.45)' : 'rgba(30, 41, 59, 0.35)';
+  ctx.strokeStyle = p.type === 'lag' ? 'rgba(236, 72, 153, 0.48)' : 'rgba(30, 41, 59, 0.35)';
   ctx.lineWidth = 4;
   ctx.setLineDash([8, 8]);
   ctx.beginPath();
@@ -411,7 +607,7 @@ function drawMovingTrack(ctx, p) {
   ctx.restore();
 }
 
-function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
+function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null) {
   ctx.save();
   let ox = 0;
   let oy = 0;
@@ -426,7 +622,6 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
   ctx.strokeStyle = INK;
 
   if (p.type === 'lag') {
-    // Glitchy flickering "999ms LAG SPIKE" platform with ghost afterimage!
     ctx.save();
     ctx.globalAlpha = 0.32;
     ctx.fillStyle = '#f43f5e';
@@ -435,17 +630,24 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
     ctx.fill();
     ctx.restore();
 
-    const flicker = Math.sin(time * 28) > 0.65 ? 0.68 : 1;
+    const flicker = Math.sin(time * 28) > 0.65 ? 0.72 : 1;
     ctx.globalAlpha = flicker;
     ctx.fillStyle = '#06b6d4';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 10);
     ctx.fill();
+    if (assets && assets.patterns.metal) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.metal;
+      ctx.fillRect(x, y, p.w, p.h);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#f43f5e';
     ctx.fillRect(x + 8, y + 5, p.w - 16, 7);
     ctx.fillStyle = '#fff';
-    ctx.font = '700 12px Fredoka, sans-serif';
+    ctx.font = '700 12px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('999ms LAG', x + p.w * 0.5, y + p.h * 0.62);
@@ -456,15 +658,19 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
   const renderAsIce = p.type === 'ice' || (allSoapActive && p.type === 'solid');
 
   if (p.type === 'wall') {
+    // Angled shadow cast by comedy wall
+    if (assets) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+      ctx.beginPath();
+      ctx.roundRect(x - 10, y + 8, p.w, p.h, 12);
+      ctx.fill();
+    }
     ctx.fillStyle = '#ff6b6b';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 12);
     ctx.fill();
-    ctx.stroke();
 
     ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x + 2, y + 2, p.w - 4, p.h - 4, 10);
     ctx.clip();
     ctx.fillStyle = '#fde047';
     for (let sx = -p.h; sx < p.w + p.h; sx += 26) {
@@ -476,14 +682,16 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
       ctx.closePath();
       ctx.fill();
     }
+    if (assets) applyClearcoatFlake(ctx, assets, x, y, p.w, p.h, time, 0.25);
     ctx.restore();
+    ctx.stroke();
 
     if (p.label) {
       ctx.save();
       ctx.fillStyle = '#fff';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 4;
-      ctx.font = '700 15px Fredoka, sans-serif';
+      ctx.font = '700 15px Fredoka, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeText(p.label, x + p.w * 0.5, y + p.h * 0.5);
@@ -495,12 +703,19 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
+    if (assets && assets.patterns.ice) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.ice;
+      ctx.fillRect(x, y, p.w, p.h);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#7dd3fc';
     ctx.beginPath();
     ctx.roundRect(x + 2, y + 2, p.w - 4, 24, [12, 12, 6, 6]);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
     for (let sx = x + 18; sx < x + p.w - 30; sx += 72) {
       ctx.beginPath();
       ctx.moveTo(sx, y + 4);
@@ -511,7 +726,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
       ctx.fill();
     }
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    for (let bx = x + 30; bx < x + p.w - 20; bx += 68) {
+    for (let bx = x + 30; bx < x + p.w - 20; bx += 76) {
       const by = y - 6 - ((time * 22 + bx) % 18);
       ctx.beginPath();
       ctx.arc(bx + Math.sin(time * 3 + bx) * 4, by, 4 + (bx % 3), 0, Math.PI * 2);
@@ -522,6 +737,13 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 8);
     ctx.fill();
+    if (assets && assets.patterns.wood) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.wood;
+      ctx.fillRect(x, y, p.w, p.h);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
@@ -543,6 +765,13 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 10);
     ctx.fill();
+    if (assets && assets.patterns.metal) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.metal;
+      ctx.fillRect(x, y, p.w, p.h);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(x + 6, y + 4, p.w - 12, 8);
@@ -556,30 +785,43 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false) {
       ctx.fill();
     }
   } else {
+    // Ground block with photoscanned-style layered earth/pebble/strata texture!
     ctx.fillStyle = theme.deckSide;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
-    for (let by = y + 42; by < y + Math.min(p.h, 180); by += 36) {
-      ctx.fillRect(x + 10, by, p.w - 20, 4);
+
+    if (assets && assets.patterns.earth) {
+      ctx.fillStyle = assets.patterns.earth;
+      ctx.fillRect(x + 2, y + 26, p.w - 4, Math.min(p.h - 28, 250));
+      // Cascade 0 AO lip shadow right underneath overhanging turf cap!
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.fillRect(x + 2, y + 26, p.w - 4, 11);
     }
+    ctx.stroke();
+
+    // Grass / deck cap with dense stylized turf texture
     ctx.fillStyle = theme.deckTop;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, 26, [14, 14, 8, 8]);
     ctx.fill();
+    if (assets && assets.patterns.grassCap) {
+      ctx.fillStyle = assets.patterns.grassCap;
+      ctx.fillRect(x + 6, y + 2, Math.max(0, p.w - 12), 22);
+    }
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.34)';
+
+    // Sunlit specular lip
+    ctx.fillStyle = 'rgba(255,255,255,0.36)';
     ctx.beginPath();
-    ctx.roundRect(x + 10, y + 5, Math.max(10, p.w - 20), 6, 3);
+    ctx.roundRect(x + 10, y + 4, Math.max(10, p.w - 20), 6, 3);
     ctx.fill();
   }
 
   ctx.restore();
 }
 
-function drawSign(ctx, s, time) {
+function drawSign(ctx, s, time, assets) {
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.rotate(Math.sin(time * 2.1 + s.x * 0.01) * 0.045);
@@ -587,14 +829,19 @@ function drawSign(ctx, s, time) {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.fillRect(-5, -72, 10, 74);
+  if (assets && assets.patterns.wood) {
+    ctx.fillStyle = assets.patterns.wood;
+    ctx.fillRect(-5, -72, 10, 74);
+  }
   ctx.strokeRect(-5, -72, 10, 74);
-  ctx.font = '700 13px Fredoka, sans-serif';
-  const tw = Math.max(66, ctx.measureText(s.text).width + 20);
+  const font = '700 13px Fredoka, system-ui, sans-serif';
+  const tw = Math.max(66, getTextWidth(ctx, font, s.text) + 20);
   ctx.fillStyle = '#fef08a';
   ctx.beginPath();
   ctx.roundRect(-tw * 0.5, -96, tw, 30, 8);
   ctx.fill();
   ctx.stroke();
+  ctx.font = font;
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -602,9 +849,15 @@ function drawSign(ctx, s, time) {
   ctx.restore();
 }
 
-function drawTombstone(ctx, ts, player) {
+function drawTombstone(ctx, ts, player, highFx) {
   ctx.save();
   ctx.translate(ts.x, ts.y);
+  if (highFx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.beginPath();
+    ctx.ellipse(-6, 1, 16, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.rotate(-0.06);
   ctx.fillStyle = '#94a3b8';
   ctx.strokeStyle = INK;
@@ -618,22 +871,22 @@ function drawTombstone(ctx, ts, player) {
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#1e293b';
-  ctx.font = '700 9px Fredoka, sans-serif';
+  ctx.font = '700 9px Fredoka, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('RIP', 0, -14);
 
-  // Show funny epitaph bubble when player gets near!
   if (Math.abs(player.x - ts.x) < 170) {
     ctx.rotate(0.06);
-    ctx.font = '700 11px Fredoka, sans-serif';
-    const tw = ctx.measureText(ts.text).width + 16;
-    ctx.fillStyle = 'rgba(255, 253, 247, 0.95)';
+    const font = '700 11px Fredoka, system-ui, sans-serif';
+    const tw = getTextWidth(ctx, font, ts.text) + 16;
+    ctx.fillStyle = 'rgba(255, 253, 247, 0.96)';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(-tw * 0.5, -62, tw, 22, 8);
     ctx.fill();
     ctx.stroke();
+    ctx.font = font;
     ctx.fillStyle = INK;
     ctx.textBaseline = 'middle';
     ctx.fillText(ts.text, 0, -51);
@@ -641,11 +894,10 @@ function drawTombstone(ctx, ts, player) {
   ctx.restore();
 }
 
-function drawFakeFinish(ctx, ff) {
+function drawFakeFinish(ctx, ff, assets) {
   ctx.save();
   ctx.translate(ff.x, ff.y);
 
-  // Cheeky sign revealed behind cardboard ribbon!
   if (ff.triggered) {
     ctx.save();
     ctx.fillStyle = '#fef08a';
@@ -654,44 +906,44 @@ function drawFakeFinish(ctx, ff) {
     ctx.fillRect(-4, -92, 8, 92);
     ctx.strokeRect(-4, -92, 8, 92);
     ctx.beginPath();
-    ctx.roundRect(-92, -128, 184, 42, 12);
+    ctx.roundRect(-96, -128, 192, 42, 12);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#dc2626';
-    ctx.font = '700 15px Fredoka, sans-serif';
+    ctx.font = '700 15px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('JK — 10 MORE METERS', 0, -107);
     ctx.restore();
   }
 
-  // Cardboard finish arch that flops forward when triggered!
-  ctx.translate(0, 0);
   ctx.rotate(ff.tipAngle || 0);
   ctx.fillStyle = '#d4a373';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
   ctx.fillRect(-38, -110, 12, 112);
-  ctx.strokeRect(-38, -110, 12, 112);
   ctx.fillRect(26, -110, 12, 112);
+  if (assets && assets.patterns.wood) {
+    ctx.fillStyle = assets.patterns.wood;
+    ctx.fillRect(-38, -110, 12, 112);
+    ctx.fillRect(26, -110, 12, 112);
+  }
+  ctx.strokeRect(-38, -110, 12, 112);
   ctx.strokeRect(26, -110, 12, 112);
 
-  // Sketchy taped cardboard banner
   ctx.fillStyle = '#e9c499';
   ctx.beginPath();
   ctx.roundRect(-52, -138, 104, 34, 6);
   ctx.fill();
   ctx.stroke();
-  // Tape pieces
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillRect(-44, -142, 16, 10);
   ctx.fillRect(28, -142, 16, 10);
   ctx.fillStyle = '#1e293b';
-  ctx.font = '700 13px Fredoka, sans-serif';
+  ctx.font = '700 13px Fredoka, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('FINISH??', 0, -121);
-  // Red ribbon across poles
   if (!ff.triggered) {
     ctx.fillStyle = '#ff2a5f';
     ctx.fillRect(-30, -48, 60, 8);
@@ -699,9 +951,15 @@ function drawFakeFinish(ctx, ff) {
   ctx.restore();
 }
 
-function drawAngryCone(ctx, cn, time) {
+function drawAngryCone(ctx, cn, time, highFx) {
   ctx.save();
   ctx.translate(cn.x, cn.y);
+  if (highFx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(-8, 2, 22, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const tilt = cn.state === 'windup'
     ? Math.sin(time * 42) * 0.22
     : cn.state === 'charge'
@@ -709,7 +967,6 @@ function drawAngryCone(ctx, cn, time) {
       : Math.sin(time * 4 + cn.baseX) * 0.05;
   ctx.rotate(tilt);
 
-  // Base
   ctx.fillStyle = '#ea580c';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
@@ -717,7 +974,6 @@ function drawAngryCone(ctx, cn, time) {
   ctx.roundRect(-20, -8, 40, 10, 4);
   ctx.fill();
   ctx.stroke();
-  // Cone body
   ctx.fillStyle = '#f97316';
   ctx.beginPath();
   ctx.moveTo(-16, -8);
@@ -727,7 +983,6 @@ function drawAngryCone(ctx, cn, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // White stripe
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.moveTo(-11.5, -21);
@@ -736,7 +991,6 @@ function drawAngryCone(ctx, cn, time) {
   ctx.lineTo(-8.5, -30);
   ctx.closePath();
   ctx.fill();
-  // Angry eyes & eyebrows!
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.arc(-4.5, -16, 2.3, 0, Math.PI * 2);
@@ -753,12 +1007,17 @@ function drawAngryCone(ctx, cn, time) {
   ctx.restore();
 }
 
-function drawShoppingCart(ctx, b, time) {
+function drawShoppingCart(ctx, b, time, highFx) {
   ctx.save();
   ctx.translate(b.x, b.y);
+  if (highFx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-6, 24, 24, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.rotate(Math.sin(time * 22) * 0.04);
 
-  // Wheels
   [-16, 14].forEach((wx) => {
     ctx.fillStyle = '#334155';
     ctx.strokeStyle = INK;
@@ -768,15 +1027,13 @@ function drawShoppingCart(ctx, b, time) {
     ctx.fill();
     ctx.stroke();
   });
-  // Handle bar (facing right because rolling left)
   ctx.strokeStyle = '#ef4444';
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(18, -14);
   ctx.lineTo(28, -22);
   ctx.stroke();
-  // Wire basket
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.8;
   ctx.beginPath();
@@ -787,7 +1044,6 @@ function drawShoppingCart(ctx, b, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Grid lines
   ctx.lineWidth = 1.6;
   [-10, 0, 10].forEach((gx) => {
     ctx.beginPath();
@@ -804,7 +1060,6 @@ function drawPigeon(ctx, pg, time) {
   ctx.scale(pg.vx >= 0 ? 1 : -1, 1);
   const flap = Math.sin(time * 16 + pg.phase) * 14;
 
-  // Chubby gray pigeon body
   ctx.fillStyle = '#94a3b8';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.5;
@@ -812,7 +1067,6 @@ function drawPigeon(ctx, pg, time) {
   ctx.ellipse(0, 0, 22, 14, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Wing
   ctx.fillStyle = '#64748b';
   ctx.beginPath();
   ctx.moveTo(-6, -2);
@@ -820,7 +1074,6 @@ function drawPigeon(ctx, pg, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Head & orange beak
   ctx.fillStyle = '#94a3b8';
   ctx.beginPath();
   ctx.arc(16, -8, 10, 0, Math.PI * 2);
@@ -834,7 +1087,6 @@ function drawPigeon(ctx, pg, time) {
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Goofy eye
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.arc(19, -10, 3.6, 0, Math.PI * 2);
@@ -847,7 +1099,7 @@ function drawPigeon(ctx, pg, time) {
   ctx.restore();
 }
 
-function drawPuddle(ctx, pd) {
+function drawPuddle(ctx, pd, player, highFx) {
   ctx.save();
   ctx.globalAlpha = Math.min(1, pd.life / 1.5);
   ctx.fillStyle = '#f8fafc';
@@ -857,6 +1109,13 @@ function drawPuddle(ctx, pd) {
   ctx.ellipse(pd.x, pd.y, pd.r, 5.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  // Dynamic sky/player glint reflection inside pigeon puddle
+  if (highFx && Math.abs(player.x - pd.x) < 120) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(pd.x + (player.x - pd.x) * 0.1, pd.y - 0.5, pd.r * 0.55, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -865,7 +1124,6 @@ function drawPowerup(ctx, pw, time) {
   ctx.save();
   ctx.translate(pw.x, pw.y + bob);
 
-  // Glowing halo
   ctx.fillStyle = pw.kind === 'armor' ? 'rgba(253, 224, 71, 0.36)' : 'rgba(255, 42, 95, 0.3)';
   ctx.beginPath();
   ctx.arc(0, 0, 26 + Math.sin(time * 6) * 3, 0, Math.PI * 2);
@@ -896,7 +1154,7 @@ function drawBananaCoinDisguise(ctx, c, time) {
   ctx.restore();
 }
 
-function drawTrampoline(ctx, t) {
+function drawTrampoline(ctx, t, assets, time) {
   ctx.save();
   const cx = t.x + t.w * 0.5;
   const bottomY = t.y + t.h;
@@ -918,6 +1176,12 @@ function drawTrampoline(ctx, t) {
   ctx.beginPath();
   ctx.roundRect(-t.w * 0.5 - squash * 0.4, -t.h + squash, t.w + squash * 0.8, 13, 7);
   ctx.fill();
+  if (assets) {
+    ctx.save();
+    ctx.clip();
+    applyClearcoatFlake(ctx, assets, -t.w * 0.5, -t.h + squash, t.w, 13, time, 0.35);
+    ctx.restore();
+  }
   ctx.stroke();
 
   ctx.fillStyle = '#fde047';
@@ -925,7 +1189,7 @@ function drawTrampoline(ctx, t) {
   ctx.restore();
 }
 
-function drawBumper(ctx, bm) {
+function drawBumper(ctx, bm, assets, time) {
   ctx.save();
   ctx.translate(bm.x, bm.y);
   const scale = 1 + bm.pulse * 0.3;
@@ -937,6 +1201,12 @@ function drawBumper(ctx, bm) {
   ctx.beginPath();
   ctx.arc(0, 0, bm.r, 0, Math.PI * 2);
   ctx.fill();
+  if (assets) {
+    ctx.save();
+    ctx.clip();
+    applyClearcoatFlake(ctx, assets, -bm.r, -bm.r, bm.r * 2, bm.r * 2, time, 0.42);
+    ctx.restore();
+  }
   ctx.stroke();
 
   ctx.fillStyle = '#fde047';
@@ -992,10 +1262,11 @@ function drawBanana(ctx, b, time) {
   ctx.restore();
 }
 
-function drawHammer(ctx, hm) {
+function drawHammer(ctx, hm, assets, time) {
   ctx.save();
   ctx.translate(hm.x, hm.y);
 
+  // Dashed swing warning arc
   ctx.save();
   ctx.strokeStyle = 'rgba(239, 68, 68, 0.28)';
   ctx.lineWidth = 3;
@@ -1005,6 +1276,19 @@ function drawHammer(ctx, hm) {
   ctx.stroke();
   ctx.restore();
 
+  // Cascade 1: Soft projected hammer head shadow on the floor below!
+  if (assets) {
+    const hx = Math.sin(hm.angle) * hm.length;
+    const hy = Math.cos(hm.angle) * hm.length;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(hx - 14, hm.length + 52, 34, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    void hy;
+  }
+
   ctx.save();
   ctx.rotate(hm.angle);
   ctx.fillStyle = '#fde68a';
@@ -1013,6 +1297,13 @@ function drawHammer(ctx, hm) {
   ctx.beginPath();
   ctx.roundRect(-8, 0, 16, hm.length, 6);
   ctx.fill();
+  if (assets && assets.patterns.wood) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = assets.patterns.wood;
+    ctx.fillRect(-8, 0, 16, hm.length);
+    ctx.restore();
+  }
   ctx.stroke();
 
   const hw = hm.headW;
@@ -1021,6 +1312,13 @@ function drawHammer(ctx, hm) {
   ctx.beginPath();
   ctx.roundRect(-hw * 0.5, hm.length - hh * 0.5, hw, hh, 12);
   ctx.fill();
+  // Clearcoat Metallic Flake Shader on giant hammer head!
+  if (assets) {
+    ctx.save();
+    ctx.clip();
+    applyClearcoatFlake(ctx, assets, -hw * 0.5, hm.length - hh * 0.5, hw, hh, time, 0.36);
+    ctx.restore();
+  }
   ctx.stroke();
 
   ctx.fillStyle = '#fde047';
@@ -1030,7 +1328,7 @@ function drawHammer(ctx, hm) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
   ctx.fillRect(-hw * 0.28, hm.length - hh * 0.5 + 7, hw * 0.56, 7);
   ctx.restore();
 
@@ -1040,6 +1338,13 @@ function drawHammer(ctx, hm) {
   ctx.beginPath();
   ctx.arc(0, 0, 16, 0, Math.PI * 2);
   ctx.fill();
+  if (assets && assets.patterns.metal) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = assets.patterns.metal;
+    ctx.fillRect(-16, -16, 32, 32);
+    ctx.restore();
+  }
   ctx.stroke();
   ctx.fillStyle = '#ef4444';
   ctx.beginPath();
@@ -1049,7 +1354,7 @@ function drawHammer(ctx, hm) {
   ctx.restore();
 }
 
-function drawSpawnerPipe(ctx, sp) {
+function drawSpawnerPipe(ctx, sp, assets) {
   ctx.save();
   ctx.translate(sp.x, sp.y);
   ctx.fillStyle = '#64748b';
@@ -1058,6 +1363,13 @@ function drawSpawnerPipe(ctx, sp) {
   ctx.beginPath();
   ctx.roundRect(-18, -32, 54, 64, 10);
   ctx.fill();
+  if (assets && assets.patterns.metal) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = assets.patterns.metal;
+    ctx.fillRect(-18, -32, 54, 64);
+    ctx.restore();
+  }
   ctx.stroke();
   ctx.fillStyle = '#1e293b';
   ctx.beginPath();
@@ -1067,7 +1379,7 @@ function drawSpawnerPipe(ctx, sp) {
   ctx.restore();
 }
 
-function drawBall(ctx, b) {
+function drawBall(ctx, b, assets, time) {
   ctx.save();
   ctx.translate(b.x, b.y);
   ctx.rotate(b.rot);
@@ -1099,11 +1411,17 @@ function drawBall(ctx, b) {
     ctx.beginPath();
     ctx.arc(0, 0, b.r, 0, Math.PI * 2);
     ctx.fill();
+    if (assets) {
+      ctx.save();
+      ctx.clip();
+      applyClearcoatFlake(ctx, assets, -b.r, -b.r, b.r * 2, b.r * 2, time, 0.35);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#facc15';
     ctx.fillRect(-b.r + 3, -6, (b.r - 3) * 2, 12);
     ctx.strokeRect(-b.r + 3, -6, (b.r - 3) * 2, 12);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillStyle = 'rgba(255,255,255,0.32)';
     ctx.beginPath();
     ctx.arc(-b.r * 0.3, -b.r * 0.35, b.r * 0.25, 0, Math.PI * 2);
     ctx.fill();
@@ -1112,6 +1430,13 @@ function drawBall(ctx, b) {
     ctx.beginPath();
     ctx.arc(0, 0, b.r, 0, Math.PI * 2);
     ctx.fill();
+    if (assets && assets.patterns.earth) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.earth;
+      ctx.fillRect(-b.r, -b.r, b.r * 2, b.r * 2);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#64748b';
     ctx.beginPath();
@@ -1122,7 +1447,7 @@ function drawBall(ctx, b) {
   ctx.restore();
 }
 
-function drawCoin(ctx, c, time) {
+function drawCoin(ctx, c, time, assets) {
   const bob = Math.sin(time * 4.2 + c.bobPhase) * 5;
   const spin = Math.abs(Math.cos(time * 3.4 + c.bobPhase));
   const r = c.big ? 19 : 13;
@@ -1130,7 +1455,7 @@ function drawCoin(ctx, c, time) {
   ctx.save();
   ctx.translate(c.x, c.y + bob);
   if (c.big) {
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.38)';
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.36)';
     ctx.beginPath();
     ctx.arc(0, 0, r + 7 + Math.sin(time * 7) * 2.5, 0, Math.PI * 2);
     ctx.fill();
@@ -1142,6 +1467,12 @@ function drawCoin(ctx, c, time) {
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
+  if (assets) {
+    ctx.save();
+    ctx.clip();
+    applyClearcoatFlake(ctx, assets, -r, -r, r * 2, r * 2, time, 0.45);
+    ctx.restore();
+  }
   ctx.stroke();
   if (c.big) {
     drawMiniStar(ctx, 0, 0, 9.5, '#fffbeb', INK);
@@ -1196,7 +1527,7 @@ function drawCheckpoint(ctx, cp, time) {
   ctx.restore();
 }
 
-function drawFinishGate(ctx, x, y, time) {
+function drawFinishGate(ctx, x, y, time, assets) {
   ctx.save();
   ctx.translate(x, y);
   const pillar = (px) => {
@@ -1219,6 +1550,12 @@ function drawFinishGate(ctx, x, y, time) {
   ctx.beginPath();
   ctx.roundRect(-72, -205, 144, 48, 12);
   ctx.fill();
+  if (assets) {
+    ctx.save();
+    ctx.clip();
+    applyClearcoatFlake(ctx, assets, -72, -205, 144, 48, time, 0.2);
+    ctx.restore();
+  }
   ctx.stroke();
 
   const sq = 14;
@@ -1258,7 +1595,7 @@ function drawFinishGate(ctx, x, y, time) {
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = INK;
-  ctx.font = '700 14px Fredoka, sans-serif';
+  ctx.font = '700 14px Fredoka, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('FINISH!', 0, -137 + Math.sin(time * 4) * 3);
@@ -1302,7 +1639,7 @@ function drawCallouts(ctx, callouts) {
     ctx.translate(c.x, c.y);
     ctx.rotate(c.angle || -0.1);
     ctx.scale(pop, pop);
-    ctx.font = `700 ${c.size || 24}px Fredoka, sans-serif`;
+    ctx.font = `700 ${c.size || 24}px Fredoka, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 6;

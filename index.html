@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Flip Flop City — Wobble. Fall. Get back up. Become a legend.</title>
-  <meta name="description" content="A colorful, hilarious physics obstacle course game. Run, jump, slip on banana peels, get launched by giant hammers, collect coins, unlock meme outfits, and survive Flip Flop City!">
+  <meta name="description" content="A colorful, hilarious physics obstacle course game with clearcoat shaders, dynamic reflections, translucent foliage, volumetric god rays, cascaded shadows, and meme chaos!">
   <meta name="theme-color" content="#38bdf8">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff6b6b'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd93d' stroke='%231e293b' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%231e293b'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%231e293b' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff5d6c'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd93d' stroke='%231e293b' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%231e293b'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%231e293b' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
@@ -16,12 +16,12 @@
   <div id="game-shell">
     <canvas id="game-canvas" aria-label="Flip Flop City game canvas"></canvas>
 
-    <!-- In-Game HUD -->
+    <!-- Sleek Minimal In-Game HUD -->
     <header id="hud" class="hud hidden" aria-label="Game status">
       <div class="hud-group hud-left">
         <div class="hud-pill level-pill" id="hud-mode-badge">LV 1</div>
         <div class="health-pill" id="hud-health-wrap" title="Wobble Stability">
-          <span class="health-icon" id="hud-health-icon" aria-hidden="true">❤️</span>
+          <span class="health-dot" id="hud-health-icon" aria-hidden="true"></span>
           <div class="health-track">
             <div class="health-fill" id="hud-health-fill"></div>
           </div>
@@ -41,7 +41,7 @@
           <span class="progress-text" id="hud-progress-text">0%</span>
         </div>
         <div class="timer-pill hidden" id="hud-timer-wrap">
-          <span aria-hidden="true">⏱️</span>
+          <span aria-hidden="true">⏱</span>
           <span id="hud-timer-text">00:00.00</span>
         </div>
         <div class="distance-pill hidden" id="hud-distance-wrap">
@@ -51,10 +51,12 @@
       </div>
 
       <div class="hud-group hud-right">
+        <div class="hud-pill fps-pill" id="hud-fps" title="Live frame rate">60 FPS</div>
         <div class="hud-pill coin-pill" id="hud-coins-wrap">
           <span class="coin-dot" aria-hidden="true"></span>
           <span id="hud-coins-text">0</span>
         </div>
+        <button class="hud-pill gfx-btn" id="btn-hud-gfx" type="button" title="Toggle Graphics Quality (HQ / PERF)">HQ</button>
         <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
         <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">↺</button>
         <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc)">⏸</button>
@@ -78,7 +80,7 @@
       </div>
     </div>
 
-    <!-- Title Screen Overlay -->
+    <!-- Redesigned Title Screen Overlay -->
     <main id="screen-title" class="screen overlay-title">
       <div class="title-top-bar">
         <div class="hud-pill coin-pill bank-pill">
@@ -86,6 +88,7 @@
           <span id="title-bank-coins">0</span>
         </div>
         <div class="title-top-actions">
+          <button class="hud-pill gfx-btn" id="btn-title-gfx" type="button" title="Toggle Graphics Quality">HQ FX</button>
           <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music"></button>
           <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound"></button>
         </div>
@@ -93,7 +96,6 @@
 
       <div class="title-hero">
         <div class="logo-stack">
-          <span class="logo-kicker">TOTALLY SAFE™ OBSTACLE CITY</span>
           <h1 class="game-logo">
             <span class="logo-word logo-flip">FLIP</span>
             <span class="logo-word logo-flop">FLOP</span>
@@ -102,34 +104,36 @@
           <p class="tagline">Wobble. Fall. Get back up. Become a legend.</p>
         </div>
 
-        <div class="title-actions">
-          <button class="btn btn-primary btn-play" id="btn-play-now" type="button">
-            <span>PLAY</span>
-          </button>
-          <div class="title-secondary-row">
-            <button class="btn btn-secondary" id="btn-open-modes" type="button">MODES</button>
-            <button class="btn btn-accent" id="btn-open-wardrobe" type="button">OUTFITS</button>
+        <div class="title-dock">
+          <div class="title-primary-row">
+            <button class="btn btn-primary btn-play" id="btn-play-now" type="button">PLAY</button>
+            <button class="btn btn-secondary btn-dock" id="btn-open-modes" type="button">MODES</button>
+            <button class="btn btn-accent btn-dock" id="btn-open-wardrobe" type="button">OUTFITS</button>
           </div>
+
+          <div class="mode-quick-row" role="tablist" aria-label="Quick mode select">
+            <button class="chip chip-active" data-quick-mode="city" type="button">City Run</button>
+            <button class="chip" data-quick-mode="endless" type="button">Endless Chaos</button>
+            <button class="chip" data-quick-mode="timetrial" type="button">Time Trial</button>
+          </div>
+
+          <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
+            <span class="cursed-emoji" id="title-cursed-emoji">🧼</span>
+            <span id="title-cursed-text">DAILY CURSE: Floor Is Soap</span>
+            <span class="cursed-state" id="title-cursed-state">ON</span>
+          </button>
         </div>
+      </div>
 
-        <div class="mode-quick-row" role="tablist" aria-label="Quick mode select">
-          <button class="chip chip-active" data-quick-mode="city" type="button">🏙️ City Run</button>
-          <button class="chip" data-quick-mode="endless" type="button">🌀 Endless Chaos</button>
-          <button class="chip" data-quick-mode="timetrial" type="button">⏱️ Time Trial</button>
-        </div>
-
-        <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
-          <span class="cursed-emoji" id="title-cursed-emoji">🧼</span>
-          <span id="title-cursed-text">DAILY CURSE: Floor Is Soap</span>
-          <span class="cursed-state" id="title-cursed-state">ON</span>
-        </button>
-
+      <div class="title-footer">
         <p class="control-hint" id="control-hint">
-          <span>Move:</span> <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd>
+          <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
           <span class="hint-sep">•</span>
-          <span>Jump:</span> <kbd>Space</kbd> / <kbd>↑</kbd>
+          <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
           <span class="hint-sep">•</span>
-          <span>Retry:</span> <kbd>R</kbd>
+          <span><kbd>R</kbd> Retry</span>
+          <span class="hint-sep">•</span>
+          <span><kbd>M</kbd> Mute</span>
         </p>
       </div>
     </main>
@@ -270,8 +274,8 @@
         <div class="best-badge hidden" id="win-record-badge">✨ NEW RECORD!</div>
 
         <div class="share-actions-row">
-          <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">📋 COPY</button>
-          <button class="btn btn-secondary btn-sm" id="btn-win-png" type="button">📸 SAVE CARD</button>
+          <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">COPY</button>
+          <button class="btn btn-secondary btn-sm" id="btn-win-png" type="button">SAVE CARD</button>
         </div>
 
         <div class="modal-stack-btns">
@@ -314,8 +318,8 @@
         <div class="best-badge hidden" id="fail-record-badge">🔥 NEW DISTANCE BEST!</div>
 
         <div class="share-actions-row">
-          <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">📋 COPY</button>
-          <button class="btn btn-secondary btn-sm" id="btn-fail-png" type="button">📸 SAVE CARD</button>
+          <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">COPY</button>
+          <button class="btn btn-secondary btn-sm" id="btn-fail-png" type="button">SAVE CARD</button>
         </div>
 
         <div class="modal-stack-btns">

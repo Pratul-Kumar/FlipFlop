@@ -17,6 +17,7 @@ import {
 } from './levels.js';
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
 import { renderWorld } from './renderer.js';
+import { GraphicsAssets } from './graphics.js';
 
 // Physics constants
 const BASE_GRAVITY = 1650;
@@ -168,8 +169,18 @@ function getCombinedTombstones() {
 }
 
 // ==================== INIT & RESIZE ====================
+const graphicsAssets = new GraphicsAssets(ctx);
+const hudFpsEl = document.getElementById('hud-fps');
+let fpsFrames = 0;
+let fpsTimer = 0;
+
+function getQuality() {
+  return save.quality === 'perf' ? 'perf' : 'high';
+}
+
 function resizeCanvas() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxDpr = getQuality() === 'high' ? (window.innerWidth >= 1200 ? 1.0 : 1.25) : 1.0;
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   game.viewportW = window.innerWidth;
   game.viewportH = window.innerHeight;
   canvas.width = Math.floor(game.viewportW * dpr);
@@ -178,6 +189,29 @@ function resizeCanvas() {
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
+
+function updateQualityUI() {
+  const q = getQuality();
+  const hudBtn = document.getElementById('btn-hud-gfx');
+  const titleBtn = document.getElementById('btn-title-gfx');
+  if (hudBtn) {
+    hudBtn.textContent = q === 'high' ? 'HQ' : 'PERF';
+    hudBtn.classList.toggle('perf', q === 'perf');
+  }
+  if (titleBtn) {
+    titleBtn.textContent = q === 'high' ? 'HQ FX' : 'PERF MODE';
+    titleBtn.classList.toggle('perf', q === 'perf');
+  }
+}
+
+function toggleQuality() {
+  sound.unlock();
+  sound.playClick();
+  save.quality = getQuality() === 'high' ? 'perf' : 'high';
+  persistSave(save);
+  resizeCanvas();
+  updateQualityUI();
+}
 
 function isTouchLikely() {
   return window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || window.innerWidth <= 820;
@@ -405,6 +439,10 @@ function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null) {
 
 // ==================== PARTICLES & CALLOUTS ====================
 function spawnParticles(x, y, count, opts = {}) {
+  const MAX_PARTICLES = 120;
+  if (game.particles.length + count > MAX_PARTICLES) {
+    game.particles.splice(0, Math.min(game.particles.length, game.particles.length + count - MAX_PARTICLES));
+  }
   const colors = opts.colors || ['#fde047', '#ff5d6c', '#38bdf8', '#4ade80'];
   for (let i = 0; i < count; i++) {
     const ang = opts.angle !== undefined
@@ -1493,6 +1531,17 @@ function frame(ts) {
   const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
   lastTs = ts;
 
+  // Lightweight smoothed FPS readout (updates ~2x/sec)
+  fpsFrames++;
+  fpsTimer += rawDt;
+  if (fpsTimer >= 0.45 && hudFpsEl) {
+    const fps = Math.round(fpsFrames / fpsTimer);
+    hudFpsEl.textContent = `${fps} FPS`;
+    hudFpsEl.style.color = fps >= 50 ? '#86efac' : fps >= 35 ? '#fde047' : '#fca5a5';
+    fpsFrames = 0;
+    fpsTimer = 0;
+  }
+
   if (game.screen !== 'paused') {
     accumulator += rawDt;
     while (accumulator >= FIXED_DT) {
@@ -1513,6 +1562,8 @@ function frame(ts) {
     tombstones: getCombinedTombstones(),
     cursedModifier: activeCurse(),
     deathFreeze: game.deathFreeze,
+    assets: graphicsAssets,
+    quality: getQuality(),
   });
 
   if (game.screen === 'wardrobe') renderWardrobePreview();
@@ -1542,6 +1593,7 @@ function renderWardrobePreview() {
 
   drawCharacter(previewCtx, previewChar, selOutfit, game.time, {
     cx: w * 0.5, footY: h * 0.83 - bounce, scale: 1.95, preview: true,
+    assets: getQuality() === 'high' ? graphicsAssets : null,
   });
 }
 
@@ -1722,6 +1774,8 @@ function toggleMusic() {
 document.getElementById('btn-mute').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-music').addEventListener('click', toggleMusic);
+document.getElementById('btn-hud-gfx').addEventListener('click', toggleQuality);
+document.getElementById('btn-title-gfx').addEventListener('click', toggleQuality);
 
 document.getElementById('btn-toggle-cursed').addEventListener('click', () => {
   sound.unlock();
@@ -1815,6 +1869,7 @@ document.getElementById('btn-fail-menu').addEventListener('click', () => { sound
 
 // Boot!
 updateAudioIcons();
+updateQualityUI();
 updateCursedUI();
 updateCoinDisplays();
 loadDemoScene();
