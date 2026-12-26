@@ -16,6 +16,12 @@ function getTextWidth(ctx, font, text) {
   return w;
 }
 
+// Cached gradients so zero gradient objects are allocated per frame
+let cachedSkyKey = '';
+let cachedSkyGrad = null;
+let cachedVigKey = '';
+let cachedVigGrad = null;
+
 export function renderWorld(ctx, w, h, state) {
   const {
     level,
@@ -33,6 +39,8 @@ export function renderWorld(ctx, w, h, state) {
     quality = 'high',
   } = state;
   const theme = level.themeObj;
+  const isLow = quality === 'low';
+  const medFx = (quality === 'medium' || quality === 'high') && !!assets;
   const highFx = quality === 'high' && !!assets;
   const bananaCoinsActive = cursedModifier && cursedModifier.id === 'banana_coins';
   const allSoapActive = cursedModifier && cursedModifier.id === 'soap';
@@ -42,39 +50,43 @@ export function renderWorld(ctx, w, h, state) {
   const freezeZoom = deathFreeze && deathFreeze.timer > 0 ? 1.24 : 1;
   const totalZoom = camera.zoom * freezeZoom;
 
-  // Visible world horizontal bounds for strict frustum culling (huge FPS win!)
+  // Visible world horizontal bounds for strict frustum culling
   const halfWorldW = (w * 0.5) / totalZoom + 180;
   const minX = camera.x - halfWorldW;
   const maxX = camera.x + halfWorldW;
   const visible = (x, width = 60) => x + width >= minX && x - width <= maxX;
 
-  // 1. Bright daytime gradient sky
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, theme.skyTop);
-  sky.addColorStop(0.55, theme.skyMid);
-  sky.addColorStop(1, theme.skyBottom);
-  ctx.fillStyle = sky;
+  // 1. Cached daytime/sunset gradient sky
+  const skyKey = `${h}|${theme.name}`;
+  if (skyKey !== cachedSkyKey || !cachedSkyGrad) {
+    cachedSkyKey = skyKey;
+    cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, h);
+    cachedSkyGrad.addColorStop(0, theme.skyTop);
+    cachedSkyGrad.addColorStop(0.55, theme.skyMid);
+    cachedSkyGrad.addColorStop(1, theme.skyBottom);
+  }
+  ctx.fillStyle = cachedSkyGrad;
   ctx.fillRect(0, 0, w, h);
 
   // Sun with cached bloom sprite
   const sunX = w * 0.82;
   const sunY = h * 0.16;
-  drawSun(ctx, sunX, sunY, theme.sunColor, time, assets);
+  drawSun(ctx, sunX, sunY, theme.sunColor, time, isLow ? null : assets);
 
-  // Dreamy feathered volumetric God Rays (single cached pass behind foreground — ultra fast!)
-  if (highFx && assets.godRaySprite) {
+  // Dreamy feathered volumetric God Rays (MEDIUM & HIGH)
+  if (medFx && assets.godRaySprite) {
     drawGodRays(ctx, sunX, sunY, w, h, camera.x, time, assets.godRaySprite);
   }
 
-  // 2. Parallax clouds, balloons, concrete-textured leaning skyline & hills
-  drawClouds(ctx, w, h, camera.x, time);
-  drawBalloons(ctx, w, h, camera.x, time);
-  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72, highFx ? assets : null);
-  // Cascade 2: Broad atmospheric shadow band across distant hills
-  drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86, highFx);
+  // 2. Parallax clouds, balloons, ambient birds (HIGH), concrete skyline & hills
+  drawClouds(ctx, w, h, camera.x, time, isLow ? 3 : 5);
+  if (!isLow) drawBalloons(ctx, w, h, camera.x, time);
+  if (highFx) drawAmbientBirds(ctx, w, h, camera.x, time);
+  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72, medFx ? assets : null);
+  drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86, medFx);
 
-  // Decorative backlit translucent trees perched along the near hillside
-  if (assets) {
+  // Decorative backlit translucent trees perched along the near hillside (MEDIUM & HIGH)
+  if (medFx) {
     drawParallaxTrees(ctx, w, h, camera.x * 0.22, 0.86, time, assets);
   }
 
@@ -91,8 +103,8 @@ export function renderWorld(ctx, w, h, state) {
     }
   }
 
-  // Translucent world trees anchored behind solid platforms (Leaf Translucency + Cascade 1 shadow!)
-  if (assets) {
+  // Translucent world trees & subtle fluttering butterflies (HIGH)
+  if (medFx) {
     for (const p of level.platforms) {
       if (p.type !== 'solid' || p.w < 300 || !visible(p.x, p.w)) continue;
       const treeCount = p.w > 700 ? 2 : 1;
@@ -100,21 +112,21 @@ export function renderWorld(ctx, w, h, state) {
         const tx = p.x + 88 + ti * (p.w - 200);
         if (!visible(tx, 120)) continue;
         const sprite = assets.treeSprites[Math.abs(Math.floor(tx * 0.013)) % assets.treeSprites.length];
-        const sway = Math.sin(time * 1.8 + tx * 0.01) * 0.032;
-        // Cascade 1 angled directional tree shadow on deck
+        const sway = Math.sin(time * 1.8 + tx * 0.01) * 0.03;
         if (highFx) {
-          ctx.save();
           ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
           ctx.beginPath();
           ctx.ellipse(tx - 34, p.y + 4, 48, 8, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
         ctx.save();
         ctx.translate(tx, p.y + 6);
         ctx.rotate(sway);
         ctx.drawImage(sprite, -sprite.width * 0.44, -sprite.height * 0.86, sprite.width * 0.88, sprite.height * 0.88);
         ctx.restore();
+        if (highFx) {
+          drawButterfly(ctx, tx + Math.sin(time * 2.4 + tx) * 44, p.y - 105 + Math.cos(time * 3.1 + ti) * 18, time + ti);
+        }
       }
     }
   }
@@ -298,7 +310,6 @@ function drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, asset
     drawCoin(ctx, c, time, null);
   }
   ctx.restore();
-  void assets;
 }
 
 // 3-Tier Cascaded Player Shadows: Contact AO (Cascade 0) + Angled Sun Cast (Cascade 1)
@@ -318,26 +329,20 @@ function drawCascadedPlayerShadow(ctx, player, level, highFx) {
   const height = Math.max(0, groundY - footY);
   const fade = Math.max(0.18, 1 - height / 260);
 
-  // Cascade 1: Angled soft cast shadow projecting away from upper-right sun!
   if (highFx) {
-    ctx.save();
     ctx.fillStyle = `rgba(15, 23, 42, ${0.18 * fade})`;
     ctx.beginPath();
     ctx.ellipse(pcx - 16 - height * 0.22, groundY + 4, (24 + height * 0.08) * player.squashX, 6.2, -0.05, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
-  // Cascade 0: Crisp tight contact AO directly underneath flip-flops
-  ctx.save();
   ctx.fillStyle = `rgba(15, 23, 42, ${0.32 * fade})`;
   ctx.beginPath();
   ctx.ellipse(pcx, groundY + 2, 16 * player.squashX * fade + 4, 4.8, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 }
 
-// Fast pre-baked feathered God Rays sprite (no additive per-pixel lag!)
+// Fast pre-baked feathered God Rays sprite
 function drawGodRays(ctx, sunX, sunY, w, h, camX, time, godRaySprite) {
   ctx.save();
   const sway = Math.sin(time * 0.45 + camX * 0.0004) * 0.035;
@@ -351,22 +356,26 @@ function drawGodRays(ctx, sunX, sunY, w, h, camX, time, godRaySprite) {
 }
 
 function drawDramaticDeathCard(ctx, w, h, df) {
-  ctx.save();
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.65);
-  grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.72)');
-  ctx.fillStyle = grad;
+  const vigKey = `${w}|${h}`;
+  if (vigKey !== cachedVigKey || !cachedVigGrad) {
+    cachedVigKey = vigKey;
+    cachedVigGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.65);
+    cachedVigGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    cachedVigGrad.addColorStop(1, 'rgba(0,0,0,0.72)');
+  }
+  ctx.fillStyle = cachedVigGrad;
   ctx.fillRect(0, 0, w, h);
 
+  ctx.save();
   ctx.translate(w * 0.5, h * 0.72);
   ctx.rotate(-0.045);
   const scale = Math.min(1.12, 0.85 + (0.6 - df.timer) * 0.85);
   ctx.scale(scale, scale);
 
-  const fontSize = Math.max(28, Math.min(54, w * 0.065));
+  const fontSize = Math.max(26, Math.min(50, w * 0.062));
   const font = `700 ${fontSize}px Fredoka, system-ui, sans-serif`;
   const textW = getTextWidth(ctx, font, df.caption);
-  const padX = 34;
+  const padX = 32;
 
   ctx.fillStyle = '#0f172a';
   ctx.strokeStyle = '#ff2a5f';
@@ -381,6 +390,12 @@ function drawDramaticDeathCard(ctx, w, h, df) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(df.caption, 0, 2);
+
+  // Subtle non-blocking skip hint
+  ctx.rotate(0.045);
+  ctx.font = '700 12px Nunito, system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillText('Tap or press any key to skip', 0, fontSize * 0.98);
   ctx.restore();
 }
 
@@ -411,9 +426,9 @@ function drawSun(ctx, x, y, color, time, assets) {
   ctx.restore();
 }
 
-function drawClouds(ctx, w, h, camX, time) {
+function drawClouds(ctx, w, h, camX, time, count = 5) {
   const span = w + 380;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < count; i++) {
     const speed = 10 + (i % 3) * 6;
     const rawX = i * 310 - camX * (0.05 + (i % 2) * 0.03) + time * speed;
     const x = ((rawX % span) + span) % span - 190;
@@ -423,7 +438,6 @@ function drawClouds(ctx, w, h, camX, time) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(sc, sc);
-    // Subtle sunlit top vs soft cool underside
     ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
     ctx.beginPath();
     ctx.roundRect(-40, 7, 80, 21, 10);
@@ -437,6 +451,39 @@ function drawClouds(ctx, w, h, camX, time) {
     ctx.fill();
     ctx.restore();
   }
+}
+
+// Harmless distant ambient bird flock (HIGH quality only)
+function drawAmbientBirds(ctx, w, h, camX, time) {
+  const span = w + 260;
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const bx = (((i * 220 + time * 32 - camX * 0.08) % span) + span) % span - 130;
+    const by = 88 + (i % 2) * 34 + Math.sin(time * 2.2 + i) * 10;
+    const flap = Math.sin(time * 9 + i * 1.4) * 5;
+    ctx.beginPath();
+    ctx.moveTo(bx - 8, by + flap);
+    ctx.quadraticCurveTo(bx - 3, by - 4, bx, by);
+    ctx.quadraticCurveTo(bx + 3, by - 4, bx + 8, by + flap);
+    ctx.stroke();
+  }
+}
+
+function drawButterfly(ctx, x, y, phase) {
+  const flap = Math.abs(Math.sin(phase * 14));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(-3.5 * flap, 0, 4 * flap + 1, 3.5, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(3.5 * flap, 0, 4 * flap + 1, 3.5, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawBalloons(ctx, w, h, camX, time) {
@@ -1225,8 +1272,13 @@ function drawBanana(ctx, b, time) {
     ctx.translate(b.fx, b.fy);
     ctx.rotate(b.frot);
   } else {
-    ctx.translate(b.x, b.y);
-    ctx.rotate(Math.sin(time * 4 + b.x) * 0.05);
+    // Contact shadow on deck surface so peel reads cleanly above grass/soap lip
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(b.x, b.y + 1, 18, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.translate(b.x, b.y - 5);
+    ctx.rotate(Math.sin(time * 4 + b.x) * 0.045);
   }
 
   ctx.strokeStyle = INK;
@@ -1234,31 +1286,31 @@ function drawBanana(ctx, b, time) {
   ctx.lineJoin = 'round';
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
-  ctx.moveTo(0, -14);
-  ctx.quadraticCurveTo(-18, -12, -20, -1);
-  ctx.quadraticCurveTo(-9, -4, 0, -5);
+  ctx.moveTo(0, -16);
+  ctx.quadraticCurveTo(-19, -13, -21, 1);
+  ctx.quadraticCurveTo(-10, -2, 0, -4);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(0, -14);
-  ctx.quadraticCurveTo(18, -12, 20, -1);
-  ctx.quadraticCurveTo(9, -4, 0, -5);
+  ctx.moveTo(0, -16);
+  ctx.quadraticCurveTo(19, -13, 21, 1);
+  ctx.quadraticCurveTo(10, -2, 0, -4);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#fde047';
   ctx.beginPath();
-  ctx.moveTo(0, -16);
-  ctx.quadraticCurveTo(-6, -2, -2, 0);
-  ctx.lineTo(5, 0);
-  ctx.quadraticCurveTo(6, -5, 0, -16);
+  ctx.moveTo(0, -18);
+  ctx.quadraticCurveTo(-7, -2, -3, 3);
+  ctx.lineTo(5, 3);
+  ctx.quadraticCurveTo(7, -4, 0, -18);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#713f12';
-  ctx.fillRect(-2.5, -20, 5, 6);
-  ctx.strokeRect(-2.5, -20, 5, 6);
+  ctx.fillRect(-2.5, -23, 5, 6);
+  ctx.strokeRect(-2.5, -23, 5, 6);
   ctx.restore();
 }
 
@@ -1279,14 +1331,10 @@ function drawHammer(ctx, hm, assets, time) {
   // Cascade 1: Soft projected hammer head shadow on the floor below!
   if (assets) {
     const hx = Math.sin(hm.angle) * hm.length;
-    const hy = Math.cos(hm.angle) * hm.length;
-    ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.beginPath();
     ctx.ellipse(hx - 14, hm.length + 52, 34, 7, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-    void hy;
   }
 
   ctx.save();

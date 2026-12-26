@@ -3,6 +3,7 @@ import {
   persistSave,
   addTombstone,
   getMedalForTime,
+  computeStarRating,
   formatTime,
   getDailyCursedModifier,
 } from './storage.js';
@@ -31,6 +32,9 @@ const JUMP_VY = -645;
 const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.12;
 const MAX_HP = 100;
+const FIXED_DT = 1 / 60;
+const MAX_PARTICLES = 120;
+const MAX_CALLOUTS = 16;
 
 const WIN_VERDICTS = [
   'Barely legal engineering survived!',
@@ -45,12 +49,13 @@ const LOW_HP_VERDICT = 'Crossed the line on ONE PIXEL of hope!';
 
 const DEATH_CAPTIONS = [
   'SKILL ISSUE',
+  'BRO THOUGHT HE COULD FLY',
+  'MISSION FAILED',
+  'CERTIFIED IDIOT',
+  'TOUCH GRASS',
   "HE'S COOKED",
   'EMOTIONAL DAMAGE',
-  'BRO THOUGHT HE WAS HIM',
   'CLIP THAT',
-  'OUTPLAYED BY PHYSICS',
-  'CERTIFIED BRUH MOMENT',
 ];
 
 const FAIL_CAUSES = {
@@ -64,10 +69,11 @@ const FAIL_CAUSES = {
   wall: { cause: 'Cause of Death: Face-First Wall Incident', tomb: 'Smacked a comedy wall' },
 };
 
-const SVG_SFX_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>';
-const SVG_SFX_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
-const SVG_MUSIC_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>';
-const SVG_MUSIC_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
+const SVG_SFX_ON = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>';
+const SVG_SFX_OFF = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+const SVG_MUSIC_ON = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3" fill="currentColor"/><circle cx="18" cy="16" r="3" fill="currentColor"/></svg>';
+const SVG_MUSIC_OFF = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>';
+const SVG_PLAY_MINI = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px"><path d="M6 4l15 8-15 8z"/></svg>';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas');
@@ -95,6 +101,14 @@ const hudCoinsText = document.getElementById('hud-coins-text');
 const chaosToast = document.getElementById('chaos-toast');
 const chaosToastChain = document.getElementById('chaos-toast-chain');
 const chaosToastClout = document.getElementById('chaos-toast-clout');
+const fpsSuggestToast = document.getElementById('fps-suggest-toast');
+const fpsSuggestTarget = document.getElementById('fps-suggest-target');
+
+const perfOverlay = document.getElementById('perf-overlay');
+const perfFpsEl = document.getElementById('perf-fps');
+const perfMsEl = document.getElementById('perf-ms');
+const perfEntEl = document.getElementById('perf-entities');
+const perfMetaEl = document.getElementById('perf-meta');
 
 const touchControls = document.getElementById('touch-controls');
 const screenTitle = document.getElementById('screen-title');
@@ -104,10 +118,47 @@ const screenPause = document.getElementById('screen-pause');
 const screenWin = document.getElementById('screen-win');
 const screenFail = document.getElementById('screen-fail');
 
-// Save, Audio & Daily Cursed Modifier
+// Save, Audio, Textures & Daily Curse
 const save = loadSave();
 const sound = new SoundEngine(save.sfxMuted, save.musicMuted);
 const dailyCurse = getDailyCursedModifier();
+const graphicsAssets = new GraphicsAssets(ctx);
+
+// Object pools for zero per-frame GC spikes
+const particlePool = [];
+const activeParticles = [];
+for (let i = 0; i < MAX_PARTICLES; i++) {
+  particlePool.push({ x: 0, y: 0, vx: 0, vy: 0, size: 4, color: '#fff', life: 0, maxLife: 1, gravity: 0, rot: 0, vrot: 0, shape: 'circle' });
+}
+
+const calloutPool = [];
+const activeCallouts = [];
+for (let i = 0; i < MAX_CALLOUTS; i++) {
+  calloutPool.push({ x: 0, y: 0, vy: 0, text: '', color: '#fde047', size: 24, life: 0, maxLife: 1, angle: 0 });
+}
+
+// Dev-only perf overlay flag (off by default in production; toggle with ?perf=1 or backtick `)
+let perfOverlayEnabled = (() => {
+  try {
+    return new URLSearchParams(window.location.search).get('perf') === '1';
+  } catch {
+    return false;
+  }
+})();
+perfOverlay.classList.toggle('hidden', !perfOverlayEnabled);
+
+// Performance monitor state
+const perf = {
+  frames: 0,
+  elapsed: 0,
+  curFps: 60,
+  avgFps: 60,
+  lastFrameMs: 16.7,
+  lowFpsStreak: 0,
+  suggestDismissed: false,
+  suggestedQuality: 'medium',
+  dpr: 1,
+};
 
 // Game State
 const game = {
@@ -121,6 +172,7 @@ const game = {
   runCoins: 0,
   runClout: 0,
   bonks: 0,
+  falls: 0,
   elapsed: 0,
   distance: 0,
   time: 0,
@@ -129,12 +181,8 @@ const game = {
   chaosChain: [],
   chaosTimer: 0,
   chaosToastTimer: 0,
-  bestChainStr: '',
-  lastCauseKey: 'pit',
   lastShareSummary: null,
-  camera: { x: 260, y: 310, zoom: 1, shake: 0 },
-  particles: [],
-  callouts: [],
+  camera: { x: 260, y: 240, zoom: 1, shake: 0 },
   ghostRecording: [],
   ghostRecordTimer: 0,
   ghostPlayback: null,
@@ -153,6 +201,10 @@ const input = { left: false, right: false, jumpHeld: false, jumpPressed: false }
 const keys = new Set();
 const touchPointers = { left: new Set(), right: new Set(), jump: new Set() };
 
+function getQuality() {
+  return (save.quality === 'low' || save.quality === 'medium' || save.quality === 'high') ? save.quality : 'high';
+}
+
 function activeCurse() {
   return (!game.demoMode && save.cursedEnabled) ? dailyCurse : null;
 }
@@ -169,48 +221,50 @@ function getCombinedTombstones() {
 }
 
 // ==================== INIT & RESIZE ====================
-const graphicsAssets = new GraphicsAssets(ctx);
-const hudFpsEl = document.getElementById('hud-fps');
-let fpsFrames = 0;
-let fpsTimer = 0;
-
-function getQuality() {
-  return save.quality === 'perf' ? 'perf' : 'high';
-}
-
 function resizeCanvas() {
-  const maxDpr = getQuality() === 'high' ? (window.innerWidth >= 1200 ? 1.0 : 1.25) : 1.0;
-  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  const q = getQuality();
+  const maxDpr = q === 'low' ? 1.0 : q === 'medium' ? 1.25 : (window.innerWidth >= 1200 ? 1.0 : 1.35);
+  perf.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   game.viewportW = window.innerWidth;
   game.viewportH = window.innerHeight;
-  canvas.width = Math.floor(game.viewportW * dpr);
-  canvas.height = Math.floor(game.viewportH * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = Math.floor(game.viewportW * perf.dpr);
+  canvas.height = Math.floor(game.viewportH * perf.dpr);
+  ctx.setTransform(perf.dpr, 0, 0, perf.dpr, 0, 0);
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
 function updateQualityUI() {
   const q = getQuality();
-  const hudBtn = document.getElementById('btn-hud-gfx');
-  const titleBtn = document.getElementById('btn-title-gfx');
-  if (hudBtn) {
-    hudBtn.textContent = q === 'high' ? 'HQ' : 'PERF';
-    hudBtn.classList.toggle('perf', q === 'perf');
-  }
-  if (titleBtn) {
-    titleBtn.textContent = q === 'high' ? 'HQ FX' : 'PERF MODE';
-    titleBtn.classList.toggle('perf', q === 'perf');
-  }
+  const label = q === 'high' ? 'HIGH' : q === 'medium' ? 'MED' : 'LOW';
+  ['btn-hud-gfx', 'btn-title-gfx'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = label;
+    el.classList.toggle('low', q === 'low');
+    el.classList.toggle('medium', q === 'medium');
+  });
+  document.querySelectorAll('[data-quality-btn]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.qualityBtn === q);
+  });
 }
 
-function toggleQuality() {
-  sound.unlock();
-  sound.playClick();
-  save.quality = getQuality() === 'high' ? 'perf' : 'high';
+function setQuality(q) {
+  if (q !== 'low' && q !== 'medium' && q !== 'high') return;
+  save.quality = q;
+  perf.lowFpsStreak = 0;
+  fpsSuggestToast.classList.add('hidden');
   persistSave(save);
   resizeCanvas();
   updateQualityUI();
+}
+
+function cycleQuality() {
+  sound.unlock();
+  sound.playClick();
+  const order = ['low', 'medium', 'high'];
+  const next = order[(order.indexOf(getQuality()) + 1) % order.length];
+  setQuality(next);
 }
 
 function isTouchLikely() {
@@ -228,7 +282,7 @@ function updateAudioIcons() {
 function updateCursedUI() {
   const pill = document.getElementById('btn-toggle-cursed');
   document.getElementById('title-cursed-emoji').textContent = dailyCurse.emoji;
-  document.getElementById('title-cursed-text').textContent = `DAILY CURSE: ${dailyCurse.name}`;
+  document.getElementById('title-cursed-text').textContent = `CURSE: ${dailyCurse.name}`;
   document.getElementById('title-cursed-state').textContent = save.cursedEnabled ? 'ON • 1.5×' : 'OFF';
   pill.classList.toggle('off', !save.cursedEnabled);
   document.getElementById('modes-cursed-banner').textContent = save.cursedEnabled
@@ -242,18 +296,95 @@ function updateCoinDisplays() {
   hudCoinsText.textContent = save.coins + game.runCoins + Math.floor(game.runClout / 10);
 }
 
+// ==================== OBJECT POOL HELPERS ====================
+function clearPools() {
+  while (activeParticles.length) particlePool.push(activeParticles.pop());
+  while (activeCallouts.length) calloutPool.push(activeCallouts.pop());
+}
+
+function spawnParticles(x, y, count, opts = {}) {
+  const q = getQuality();
+  const actualCount = q === 'low' ? Math.max(1, Math.ceil(count * 0.45)) : count;
+  const colors = opts.colors || ['#fde047', '#ff5d6c', '#38bdf8', '#4ade80'];
+  for (let i = 0; i < actualCount; i++) {
+    let pt = particlePool.pop();
+    if (!pt) {
+      if (!activeParticles.length) break;
+      pt = activeParticles.shift(); // Recycle oldest pooled particle
+    }
+    const ang = opts.angle !== undefined
+      ? opts.angle + (Math.random() - 0.5) * (opts.spread || 1.4)
+      : Math.random() * Math.PI * 2;
+    const spd = (opts.minSpeed || 80) + Math.random() * ((opts.maxSpeed || 280) - (opts.minSpeed || 80));
+    pt.x = x;
+    pt.y = y;
+    pt.vx = Math.cos(ang) * spd;
+    pt.vy = Math.sin(ang) * spd - (opts.lift || 60);
+    pt.size = (opts.size || 5) + Math.random() * 4;
+    pt.color = colors[i % colors.length];
+    pt.maxLife = opts.life || 0.72;
+    pt.life = (opts.life || 0.55) + Math.random() * 0.25;
+    pt.gravity = opts.gravity ?? 520;
+    pt.rot = Math.random() * Math.PI * 2;
+    pt.vrot = (Math.random() - 0.5) * 10;
+    pt.shape = opts.shape || 'circle';
+    activeParticles.push(pt);
+  }
+}
+
+function spawnRing(x, y, size = 28, color = '#fde047') {
+  let pt = particlePool.pop() || activeParticles.shift();
+  if (!pt) return;
+  pt.x = x; pt.y = y; pt.vx = 0; pt.vy = 0;
+  pt.size = size; pt.color = color; pt.life = 0.32; pt.maxLife = 0.32;
+  pt.gravity = 0; pt.rot = 0; pt.vrot = 0; pt.shape = 'ring';
+  activeParticles.push(pt);
+}
+
+function spawnCallout(x, y, text, color = '#fde047', size = 26) {
+  let sy = y;
+  for (let i = 0; i < activeCallouts.length; i++) {
+    const ex = activeCallouts[i];
+    if (Math.abs(ex.x - x) < 120 && Math.abs(ex.y - sy) < 34) sy -= 34;
+  }
+  let c = calloutPool.pop() || activeCallouts.shift();
+  if (!c) return;
+  c.x = x; c.y = sy; c.vy = -68; c.text = text; c.color = color;
+  c.size = size; c.life = 0.85; c.maxLife = 0.85;
+  c.angle = (Math.random() - 0.5) * 0.18;
+  activeCallouts.push(c);
+}
+
+function spawnConfettiBurst(x, y, count = 48) {
+  spawnParticles(x, y, count, {
+    colors: ['#ff5d6c', '#fde047', '#38bdf8', '#4ade80', '#a78bfa', '#fb923c'],
+    minSpeed: 140, maxSpeed: 480, lift: 220, size: 5, life: 1.35, gravity: 340, shape: 'confetti',
+  });
+}
+
 // ==================== LEVEL START / RESET ====================
+function computeBaseZoom() {
+  if (game.viewportW < 520) return 0.72;
+  if (game.viewportW < 820) return 0.84;
+  return 1.0;
+}
+
+function computeDemoCameraY(playerY) {
+  // Position world ground nicely below the compact title dock so hero, coins & SAFE-ISH sign are never covered!
+  return game.viewportH < 520 ? playerY - 95 : playerY - 145;
+}
+
 function loadDemoScene() {
   game.demoMode = true;
   game.level = buildLevelData(0);
   game.player = createCharacterState(game.level.spawn.x, game.level.spawn.y);
   game.respawnPoint = { ...game.level.spawn };
-  game.particles = [];
-  game.callouts = [];
+  clearPools();
   game.deathFreeze.timer = 0;
+  game.deathFreeze.pendingFailAfter = false;
   game.hp = MAX_HP;
-  game.camera.x = game.player.x + 190;
-  game.camera.y = game.player.y - 45;
+  game.camera.x = game.player.x + 210;
+  game.camera.y = computeDemoCameraY(game.player.y);
   game.camera.zoom = computeBaseZoom();
   game.camera.shake = 0;
   chaosToast.classList.add('hidden');
@@ -275,23 +406,21 @@ function startRun(mode, levelIndex = 0) {
   game.runCoins = 0;
   game.runClout = 0;
   game.bonks = 0;
+  game.falls = 0;
   game.elapsed = 0;
   game.distance = 0;
   game.hitstop = 0;
-  game.deathFreeze = { timer: 0, caption: 'SKILL ISSUE', pendingFailAfter: false };
-  game.chaosChain = [];
+  game.deathFreeze.timer = 0;
+  game.deathFreeze.pendingFailAfter = false;
+  game.chaosChain.length = 0;
   game.chaosTimer = 0;
   game.chaosToastTimer = 0;
-  game.bestChainStr = '';
-  game.lastCauseKey = 'pit';
-  game.pendingFail = false;
-  game.particles = [];
-  game.callouts = [];
   game.ghostRecording = [];
   game.ghostRecordTimer = 0;
   game.ghostPlayback = (mode === 'timetrial' && save.ghosts[game.levelIndex])
     ? save.ghosts[game.levelIndex]
     : null;
+  clearPools();
   game.camera.x = game.player.x + 170;
   game.camera.y = game.player.y - 45;
   game.camera.zoom = computeBaseZoom();
@@ -306,12 +435,6 @@ function startRun(mode, levelIndex = 0) {
   spawnCallout(game.player.x + 20, game.player.y - 40, c ? c.name.toUpperCase() : (mode === 'endless' ? 'SURVIVE!' : 'GO!'), '#fde047', 28);
 }
 
-function computeBaseZoom() {
-  if (game.viewportW < 520) return 0.72;
-  if (game.viewportW < 820) return 0.84;
-  return 1.0;
-}
-
 function setScreen(name) {
   game.screen = name;
   screenTitle.classList.toggle('hidden', name !== 'title');
@@ -322,6 +445,11 @@ function setScreen(name) {
   screenFail.classList.toggle('hidden', name !== 'fail');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
+  if (name === 'paused') {
+    sound.stopMusic();
+  } else if (name === 'playing' && !save.musicMuted && sound.unlocked && !document.hidden) {
+    sound.startMusic();
+  }
 }
 
 function updateHudVisibility() {
@@ -361,10 +489,9 @@ function updateHud() {
   }
 
   hudArmorPill.classList.toggle('hidden', !game.player.plotArmor);
-  hudSqueakyPill.classList.toggle('hidden', game.player.squeakyTimer <= 0);
-  if (game.player.squeakyTimer > 0) {
-    hudSqueakyPill.textContent = `🥾 ${game.player.squeakyTimer.toFixed(1)}s`;
-  }
+  const squeakyActive = Number(game.player.squeakyTimer) > 0;
+  hudSqueakyPill.classList.toggle('hidden', !squeakyActive);
+  if (squeakyActive) hudSqueakyPill.textContent = `🥾 ${game.player.squeakyTimer.toFixed(1)}s`;
 
   hudCoinsText.textContent = save.coins + game.runCoins + Math.floor(game.runClout / 10);
 
@@ -379,9 +506,7 @@ function updateHud() {
     hudProgressFill.style.width = `${pct}%`;
     hudProgressRunner.style.left = `${pct}%`;
     hudProgressText.textContent = `${Math.floor(pct)}%`;
-    if (game.mode === 'timetrial') {
-      hudTimerText.textContent = formatTime(game.elapsed);
-    }
+    if (game.mode === 'timetrial') hudTimerText.textContent = formatTime(game.elapsed);
   }
 }
 
@@ -392,8 +517,7 @@ function addChaosEvent(label, points = 60) {
   game.chaosTimer = 2.4;
   if (game.chaosChain.length >= 2) {
     const total = computeChaosTotal();
-    const chainStr = game.chaosChain.map((e) => e.label).join(' → ');
-    chaosToastChain.textContent = chainStr;
+    chaosToastChain.textContent = game.chaosChain.map((e) => e.label).join(' → ');
     chaosToastClout.textContent = `+${total} CLOUT`;
     chaosToast.classList.remove('hidden');
     game.chaosToastTimer = 2.1;
@@ -401,7 +525,8 @@ function addChaosEvent(label, points = 60) {
 }
 
 function computeChaosTotal() {
-  const base = game.chaosChain.reduce((acc, e) => acc + e.points, 0);
+  let base = 0;
+  for (let i = 0; i < game.chaosChain.length; i++) base += game.chaosChain[i].points;
   const mult = Math.min(3.5, 1 + (game.chaosChain.length - 1) * 0.5);
   return Math.round(base * mult);
 }
@@ -412,8 +537,6 @@ function flushChaosChain() {
     const total = computeChaosTotal();
     game.runClout += total;
     save.totalClout += total;
-    const str = `${game.chaosChain.map((e) => e.label).join(' → ')} = +${total}`;
-    if (str.length > game.bestChainStr.length) game.bestChainStr = str;
     chaosToastChain.textContent = game.chaosChain.map((e) => e.label).join(' → ');
     chaosToastClout.textContent = `+${total} CLOUT BANKED!`;
     chaosToast.classList.remove('hidden');
@@ -421,72 +544,27 @@ function flushChaosChain() {
   } else {
     game.runClout += game.chaosChain[0].points;
   }
-  game.chaosChain = [];
+  game.chaosChain.length = 0;
   game.chaosTimer = 0;
 }
 
-// ==================== DRAMATIC FREEZE-FRAME DEATH CARD ====================
+// ==================== SKIPPABLE DRAMATIC FREEZE-FRAME ====================
 function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null) {
   const caption = forceCaption || DEATH_CAPTIONS[game.captionCursor % DEATH_CAPTIONS.length];
   game.captionCursor++;
-  game.deathFreeze = {
-    timer: 0.56,
-    caption,
-    pendingFailAfter,
-  };
+  game.deathFreeze.timer = 0.55;
+  game.deathFreeze.caption = caption;
+  game.deathFreeze.pendingFailAfter = pendingFailAfter;
   sound.playVineBoom();
 }
 
-// ==================== PARTICLES & CALLOUTS ====================
-function spawnParticles(x, y, count, opts = {}) {
-  const MAX_PARTICLES = 120;
-  if (game.particles.length + count > MAX_PARTICLES) {
-    game.particles.splice(0, Math.min(game.particles.length, game.particles.length + count - MAX_PARTICLES));
-  }
-  const colors = opts.colors || ['#fde047', '#ff5d6c', '#38bdf8', '#4ade80'];
-  for (let i = 0; i < count; i++) {
-    const ang = opts.angle !== undefined
-      ? opts.angle + (Math.random() - 0.5) * (opts.spread || 1.4)
-      : Math.random() * Math.PI * 2;
-    const spd = (opts.minSpeed || 80) + Math.random() * ((opts.maxSpeed || 280) - (opts.minSpeed || 80));
-    game.particles.push({
-      x, y,
-      vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd - (opts.lift || 60),
-      size: (opts.size || 5) + Math.random() * 4,
-      color: colors[i % colors.length],
-      life: (opts.life || 0.55) + Math.random() * 0.3,
-      maxLife: opts.life || 0.75,
-      gravity: opts.gravity ?? 520,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 10,
-      shape: opts.shape || 'circle',
-    });
-  }
-}
-
-function spawnRing(x, y, size = 28, color = '#fde047') {
-  game.particles.push({ x, y, vx: 0, vy: 0, size, color, life: 0.32, maxLife: 0.32, gravity: 0, shape: 'ring' });
-}
-
-function spawnCallout(x, y, text, color = '#fde047', size = 26) {
-  let sy = y;
-  for (const existing of game.callouts) {
-    if (Math.abs(existing.x - x) < 120 && Math.abs(existing.y - sy) < 34) {
-      sy -= 34;
-    }
-  }
-  game.callouts.push({
-    x, y: sy, vy: -68, text, color, size, life: 0.85, maxLife: 0.85,
-    angle: (Math.random() - 0.5) * 0.2,
-  });
-}
-
-function spawnConfettiBurst(x, y, count = 48) {
-  spawnParticles(x, y, count, {
-    colors: ['#ff5d6c', '#fde047', '#38bdf8', '#4ade80', '#a78bfa', '#fb923c'],
-    minSpeed: 140, maxSpeed: 480, lift: 220, size: 5, life: 1.35, gravity: 340, shape: 'confetti',
-  });
+function skipDeathFreezeIfActive() {
+  if (game.deathFreeze.timer <= 0) return false;
+  const failNow = game.deathFreeze.pendingFailAfter;
+  game.deathFreeze.timer = 0;
+  game.deathFreeze.pendingFailAfter = false;
+  if (failNow) triggerFail();
+  return true;
 }
 
 // ==================== DAMAGE, PLOT ARMOR & RESPAWN ====================
@@ -494,7 +572,6 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   const p = game.player;
   if (p.invulnTimer > 0 && reasonKey !== 'pit') return;
 
-  // Plot Armor Bubble intercepts non-pit hits & turns you into a hilarious pinball!
   if (p.plotArmor && reasonKey !== 'pit') {
     p.plotArmor = false;
     p.vx = Math.sign(knockX || p.facing) * 620;
@@ -508,14 +585,13 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
     spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 16, {
       colors: ['#fde047', '#fff', '#bae6fd'], shape: 'star', size: 6.5,
     });
-    spawnCallout(p.x + p.w * 0.5, p.y - 26, 'PLOT ARMOR!', '#fde047', 28);
-    addChaosEvent('Plot Armor Pinball', 140);
+    spawnCallout(p.x + p.w * 0.5, p.y - 26, 'PLOT ARMOUR ACTIVATED!', '#fde047', 22);
+    addChaosEvent('Plot Armour Pinball', 140);
     return;
   }
 
   const info = FAIL_CAUSES[reasonKey] || FAIL_CAUSES.pit;
   p.lastFailReason = info.cause;
-  game.lastCauseKey = reasonKey;
   p.vx = knockX;
   p.vy = knockY;
   p.grounded = false;
@@ -529,7 +605,7 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   if (game.demoMode) {
     spawnCallout(p.x + p.w * 0.5, p.y - 24, calloutText, '#ff5d6c', 26);
     spawnRing(p.x + p.w * 0.5, p.y + p.h * 0.5, 28, '#fde047');
-    spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 10, { shape: 'star', size: 6 });
+    spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 8, { shape: 'star', size: 6 });
     return;
   }
 
@@ -537,17 +613,15 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   save.totalBonks++;
   game.hp = Math.max(0, game.hp - amount);
   addChaosEvent(chaosLabel, reasonKey === 'hammer' ? 120 : 80);
-  spawnCallout(p.x + p.w * 0.5, p.y - 22, calloutText, reasonKey === 'banana' ? '#fde047' : '#ff5d6c', 28);
+  spawnCallout(p.x + p.w * 0.5, p.y - 22, calloutText, reasonKey === 'banana' ? '#fde047' : '#ff5d6c', 26);
   spawnRing(p.x + p.w * 0.5, p.y + p.h * 0.5, 32, '#fff');
-  spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 12, { shape: 'star', size: 6.5 });
+  spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 10, { shape: 'star', size: 6 });
 
   if (game.hp <= 0) {
     flushChaosChain();
-    // Plant a hilarious tombstone near where they perished!
     addTombstone(save, game.level.id, Math.max(40, p.x + p.w * 0.5), game.level.finishY || (p.y + p.h), info.tomb);
     triggerDramaticFreeze(true);
   } else if (reasonKey === 'hammer') {
-    // Dramatic 0.5s grayscale freeze-frame whenever a hammer launches you!
     triggerDramaticFreeze(false);
   }
 }
@@ -564,8 +638,8 @@ function respawnAtCheckpoint() {
   p.invulnTimer = 1.1;
   p.expression = 'surprised';
   triggerSquash(p, 0.72, 1.35);
-  sound.playRespawn(); // Windows-style error chime!
-  spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 16, {
+  sound.playRespawn();
+  spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 14, {
     colors: ['#fff', '#7dd3fc', '#fde047'], minSpeed: 80, maxSpeed: 220, lift: 60,
   });
   spawnCallout(p.x + p.w * 0.5, p.y - 24, 'ERROR 404', '#7dd3fc', 24);
@@ -596,7 +670,8 @@ function getDemoInput() {
   const probeX = p.x + p.w + 26;
   const feetY = p.y + p.h + 14;
   let groundAhead = false;
-  for (const plat of game.level.platforms) {
+  for (let i = 0; i < game.level.platforms.length; i++) {
+    const plat = game.level.platforms[i];
     if (plat.crumbled || plat.type === 'wall') continue;
     if (probeX >= plat.x && probeX <= plat.x + plat.w && feetY >= plat.y && feetY <= plat.y + 80) {
       groundAhead = true;
@@ -607,13 +682,6 @@ function getDemoInput() {
     ai.jumpPressed = true;
     ai.jumpHeld = true;
   }
-  for (const ball of game.level.balls) {
-    const dist = ball.x - (p.x + p.w * 0.5);
-    if (dist > 30 && dist < 115 && Math.abs(ball.y - (p.y + p.h)) < 75 && p.grounded) {
-      ai.jumpPressed = true;
-      ai.jumpHeld = true;
-    }
-  }
   return ai;
 }
 
@@ -621,7 +689,6 @@ function getDemoInput() {
 function stepSimulation(dt) {
   game.time += dt;
 
-  // Dramatic Grayscale Freeze-Frame!
   if (game.deathFreeze.timer > 0) {
     game.deathFreeze.timer -= dt;
     game.camera.shake = Math.max(0, game.camera.shake - dt * 20);
@@ -632,14 +699,12 @@ function stepSimulation(dt) {
     return;
   }
 
-  // Hitstop freeze frame for juicy impact
   if (game.hitstop > 0) {
     game.hitstop -= dt;
     game.camera.shake = Math.max(0, game.camera.shake - dt * 28);
     return;
   }
 
-  // Chaos combo timers
   if (game.chaosTimer > 0) {
     game.chaosTimer -= dt;
     if (game.chaosTimer <= 0) flushChaosChain();
@@ -652,8 +717,9 @@ function stepSimulation(dt) {
   const curse = activeCurse();
   const hammerMult = curse && curse.id === 'hammers' ? 1.65 : 1.0;
 
-  // Update moving, crumbling & "Lag Spike" platforms
-  for (const plat of game.level.platforms) {
+  // Moving, Lag Spike & Crumbling platforms
+  for (let i = 0; i < game.level.platforms.length; i++) {
+    const plat = game.level.platforms[i];
     if (plat.type === 'moving') {
       plat.phase += dt * (plat.speed || 1.6);
       const nx = plat.baseX + Math.sin(plat.phase) * (plat.moveX || 0);
@@ -683,15 +749,15 @@ function stepSimulation(dt) {
         }
       } else if (plat.crumbleTimer > 0) {
         plat.crumbleTimer += dt;
-        if (Math.random() < 0.35) {
+        if (Math.random() < 0.25) {
           spawnParticles(plat.x + Math.random() * plat.w, plat.y + plat.h, 1, {
-            colors: ['#d97706', '#fde68a'], minSpeed: 10, maxSpeed: 40, lift: -20, size: 3.5, life: 0.35,
+            colors: ['#d97706', '#fde68a'], minSpeed: 10, maxSpeed: 40, lift: -20, size: 3.5, life: 0.32,
           });
         }
         if (plat.crumbleTimer > 0.56) {
           plat.crumbled = true;
           plat.respawnTimer = 2.8;
-          spawnParticles(plat.x + plat.w * 0.5, plat.y + 10, 12, {
+          spawnParticles(plat.x + plat.w * 0.5, plat.y + 10, 10, {
             colors: ['#d97706', '#92400e', '#fde68a'], minSpeed: 50, maxSpeed: 180, lift: 40, size: 6,
           });
         }
@@ -699,19 +765,19 @@ function stepSimulation(dt) {
     }
   }
 
-  // Giant swinging hammers
-  for (const hm of game.level.hammers) {
+  for (let i = 0; i < game.level.hammers.length; i++) {
+    const hm = game.level.hammers[i];
     hm.prevAngle = hm.angle;
     hm.angle = Math.sin(game.time * hm.speed * hammerMult + hm.phase) * hm.maxAngle;
   }
 
-  // Fake finish ribbon tip-over animation
   if (game.level.fakeFinish && game.level.fakeFinish.triggered) {
     game.level.fakeFinish.tipAngle = Math.min(Math.PI * 0.47, game.level.fakeFinish.tipAngle + dt * 5.2);
   }
 
   // Aggressive Traffic Cones AI
-  for (const cn of game.level.cones) {
+  for (let i = 0; i < game.level.cones.length; i++) {
+    const cn = game.level.cones[i];
     if (cn.hitCooldown > 0) cn.hitCooldown -= dt;
     const distX = game.player.x - cn.x;
     const distY = Math.abs((game.player.y + game.player.h) - cn.y);
@@ -727,35 +793,27 @@ function stepSimulation(dt) {
       }
     } else if (cn.state === 'windup') {
       cn.stateTimer -= dt;
-      if (cn.stateTimer <= 0) {
-        cn.state = 'charge';
-        cn.stateTimer = 0.45;
-      }
+      if (cn.stateTimer <= 0) { cn.state = 'charge'; cn.stateTimer = 0.45; }
     } else if (cn.state === 'charge') {
-      cn.x += cn.dir * 290 * dt;
+      cn.x = Math.max(cn.baseX - cn.patrol - 70, Math.min(cn.baseX + cn.patrol + 70, cn.x + cn.dir * 290 * dt));
       cn.stateTimer -= dt;
-      if (cn.x > cn.baseX + cn.patrol + 70) cn.x = cn.baseX + cn.patrol + 70;
-      if (cn.x < cn.baseX - cn.patrol - 70) cn.x = cn.baseX - cn.patrol - 70;
-      if (cn.stateTimer <= 0) {
-        cn.state = 'recover';
-        cn.stateTimer = 1.0;
-      }
+      if (cn.stateTimer <= 0) { cn.state = 'recover'; cn.stateTimer = 1.0; }
     } else {
       cn.stateTimer -= dt;
       if (cn.stateTimer <= 0) cn.state = 'idle';
     }
   }
 
-  // Giant Pigeon Flocks dropping slippery puddles!
+  // Giant Pigeon Flocks
   game.level.pigeonTimer -= dt;
   if (game.level.pigeonTimer <= 0 && game.level.pigeons.length < 3) {
-    game.level.pigeonTimer = 5.2 + Math.random() * 4.5;
+    game.level.pigeonTimer = 5.4 + Math.random() * 4.5;
     const fromRight = Math.random() < 0.7;
     game.level.pigeons.push({
       x: game.camera.x + (fromRight ? 680 : -680),
-      y: 120 + Math.random() * 90,
-      vx: fromRight ? -(145 + Math.random() * 65) : (145 + Math.random() * 65),
-      dropTimer: 1.8 + Math.random() * 1.5,
+      y: 120 + Math.random() * 88,
+      vx: fromRight ? -(145 + Math.random() * 60) : (145 + Math.random() * 60),
+      dropTimer: 1.8 + Math.random() * 1.4,
       phase: Math.random() * 6,
     });
   }
@@ -765,12 +823,14 @@ function stepSimulation(dt) {
     pg.dropTimer -= dt;
     if (pg.dropTimer <= 0) {
       pg.dropTimer = 3.2;
-      // Drop a splat puddle on any platform below the pigeon
-      for (const plat of game.level.platforms) {
+      for (let j = 0; j < game.level.platforms.length; j++) {
+        const plat = game.level.platforms[j];
         if (plat.crumbled || plat.type === 'wall' || plat.type === 'moving' || plat.type === 'lag') continue;
         if (pg.x >= plat.x + 20 && pg.x <= plat.x + plat.w - 20) {
-          game.level.puddles.push({ x: pg.x, y: plat.y + 1, r: 24, life: 9, cooldown: 0 });
-          if (!game.demoMode && Math.abs(pg.x - game.player.x) < 420) sound.playPigeonSplat();
+          if (game.level.puddles.length < 8) {
+            game.level.puddles.push({ x: pg.x, y: plat.y + 1, r: 24, life: 9, cooldown: 0 });
+            if (!game.demoMode && Math.abs(pg.x - game.player.x) < 420) sound.playPigeonSplat();
+          }
           break;
         }
       }
@@ -784,12 +844,15 @@ function stepSimulation(dt) {
     if (pd.life <= 0) game.level.puddles.splice(i, 1);
   }
 
-  // Trampolines & bumpers animations
-  for (const t of game.level.trampolines) t.squash = Math.max(0, t.squash - dt * 5.2);
-  for (const bm of game.level.bumpers) bm.pulse = Math.max(0, bm.pulse - dt * 5.5);
+  for (let i = 0; i < game.level.trampolines.length; i++) {
+    game.level.trampolines[i].squash = Math.max(0, game.level.trampolines[i].squash - dt * 5.2);
+  }
+  for (let i = 0; i < game.level.bumpers.length; i++) {
+    game.level.bumpers[i].pulse = Math.max(0, game.level.bumpers[i].pulse - dt * 5.5);
+  }
 
-  // Flying banana peels
-  for (const b of game.level.bananas) {
+  for (let i = 0; i < game.level.bananas.length; i++) {
+    const b = game.level.bananas[i];
     if (b.cooldown > 0) b.cooldown -= dt;
     if (b.flying) {
       b.fvy += 900 * dt;
@@ -800,12 +863,12 @@ function stepSimulation(dt) {
     }
   }
 
-  // Rolling ball / shopping cart spawners
-  for (const sp of game.level.ballSpawners) {
+  for (let i = 0; i < game.level.ballSpawners.length; i++) {
+    const sp = game.level.ballSpawners[i];
     sp.timer -= dt;
     if (sp.timer <= 0) {
       sp.timer = sp.interval;
-      if (Math.abs(sp.x - game.camera.x) < 1400) {
+      if (Math.abs(sp.x - game.camera.x) < 1350 && game.level.balls.length < 12) {
         game.level.balls.push({
           x: sp.x - 16, y: sp.y, vx: sp.vx, vy: -40, r: sp.r, rot: 0,
           kind: sp.kind, age: 0, maxAge: sp.maxAge || 8,
@@ -814,7 +877,6 @@ function stepSimulation(dt) {
     }
   }
 
-  // Rolling balls & carts physics
   for (let i = game.level.balls.length - 1; i >= 0; i--) {
     const ball = game.level.balls[i];
     ball.age += dt;
@@ -822,7 +884,8 @@ function stepSimulation(dt) {
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
     ball.rot += (ball.vx / ball.r) * dt;
-    for (const plat of game.level.platforms) {
+    for (let j = 0; j < game.level.platforms.length; j++) {
+      const plat = game.level.platforms[j];
       if (plat.crumbled || plat.type === 'wall') continue;
       if (
         ball.x + ball.r > plat.x && ball.x - ball.r < plat.x + plat.w &&
@@ -832,39 +895,50 @@ function stepSimulation(dt) {
         ball.vy = ball.kind === 'beach' ? -Math.max(180, Math.abs(ball.vy) * 0.68) : -Math.abs(ball.vy) * 0.25;
       }
     }
-    if (ball.age > ball.maxAge || ball.y > game.level.killY + 180) {
-      game.level.balls.splice(i, 1);
-    }
+    if (ball.age > ball.maxAge || ball.y > game.level.killY + 180) game.level.balls.splice(i, 1);
   }
 
-  // Player update
   if (game.screen === 'playing' || game.screen === 'title') {
     updatePlayer(dt);
   }
 
-  // Particles & callouts
-  for (let i = game.particles.length - 1; i >= 0; i--) {
-    const pt = game.particles[i];
+  // Update pooled particles in-place
+  for (let i = activeParticles.length - 1; i >= 0; i--) {
+    const pt = activeParticles[i];
     pt.life -= dt;
-    if (pt.life <= 0) { game.particles.splice(i, 1); continue; }
-    pt.vy += (pt.gravity || 0) * dt;
+    if (pt.life <= 0) {
+      particlePool.push(pt);
+      activeParticles[i] = activeParticles[activeParticles.length - 1];
+      activeParticles.pop();
+      continue;
+    }
+    pt.vy += pt.gravity * dt;
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
-    if (pt.rot !== undefined) pt.rot += (pt.vrot || 0) * dt;
-  }
-  for (let i = game.callouts.length - 1; i >= 0; i--) {
-    const c = game.callouts[i];
-    c.life -= dt;
-    c.y += c.vy * dt;
-    c.vy *= 0.94;
-    if (c.life <= 0) game.callouts.splice(i, 1);
+    pt.rot += pt.vrot * dt;
   }
 
-  // Camera follow
+  // Update pooled callouts in-place
+  for (let i = activeCallouts.length - 1; i >= 0; i--) {
+    const c = activeCallouts[i];
+    c.life -= dt;
+    if (c.life <= 0) {
+      calloutPool.push(c);
+      activeCallouts[i] = activeCallouts[activeCallouts.length - 1];
+      activeCallouts.pop();
+      continue;
+    }
+    c.y += c.vy * dt;
+    c.vy *= 0.94;
+  }
+
+  // Camera follow (title demo offsets Y upward so hero/coins/SAFE-ISH sign sit below the dock!)
   const p = game.player;
   const lookAhead = p.facing * 120 + p.vx * 0.22;
   const targetCamX = p.x + p.w * 0.5 + Math.max(-180, Math.min(260, lookAhead));
-  const targetCamY = Math.min(460, Math.max(150, p.y - 38));
+  const targetCamY = game.demoMode
+    ? computeDemoCameraY(p.y)
+    : Math.min(460, Math.max(150, p.y - 38));
   const speed = Math.hypot(p.vx, p.vy);
   const baseZoom = computeBaseZoom();
   const targetZoom = baseZoom * (speed > 620 ? 0.86 : 1.0);
@@ -873,14 +947,12 @@ function stepSimulation(dt) {
   game.camera.zoom += (targetZoom - game.camera.zoom) * Math.min(1, dt * 4.5);
   game.camera.shake = Math.max(0, game.camera.shake - dt * 26);
 
-  // Endless chunk streaming
   if (!game.demoMode && game.mode === 'endless') {
     while (game.level.endlessCursorX < game.player.x + 1900) {
       appendEndlessChunk(game.level);
     }
   }
 
-  // Timer & ghost recording
   if (!game.demoMode && game.screen === 'playing') {
     game.elapsed += dt;
     if (game.mode === 'timetrial') {
@@ -915,7 +987,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // Jump buffering & coyote time
   if (ctrl.jumpPressed) {
     p.jumpBuffer = JUMP_BUFFER;
     input.jumpPressed = false;
@@ -925,16 +996,13 @@ function updatePlayer(dt) {
   if (p.grounded) p.coyoteTimer = COYOTE_TIME;
   else if (p.coyoteTimer > 0) p.coyoteTimer -= dt;
 
-  // Ride moving platforms
   if (p.grounded && p.onPlatform && p.onPlatform.type === 'moving' && !p.onPlatform.crumbled) {
     p.x += p.onPlatform.vx * dt;
     p.y += p.onPlatform.vy * dt;
   }
 
-  // Squeaky Boots & Floor Is Soap both turn ground super slippery!
   const effectiveIce = p.onIce || p.squeakyTimer > 0 || (curse && curse.id === 'soap');
 
-  // Horizontal movement
   const moveDir = (ctrl.right ? 1 : 0) - (ctrl.left ? 1 : 0);
   if (p.ragdollTimer <= 0 && p.slipTimer <= 0) {
     if (moveDir !== 0) {
@@ -957,7 +1025,6 @@ function updatePlayer(dt) {
     p.vx *= 0.994;
   }
 
-  // Jump execution (Squeaky Boots = super high jumps!)
   if (p.jumpBuffer > 0 && p.coyoteTimer > 0 && p.ragdollTimer <= 0.15) {
     p.vy = p.squeakyTimer > 0 ? JUMP_VY * 1.26 : JUMP_VY;
     p.grounded = false;
@@ -977,10 +1044,10 @@ function updatePlayer(dt) {
 
   p.vy = Math.min(1180, p.vy + grav * dt);
 
-  // Move X & resolve wall collisions
   const prevX = p.x;
   p.x += p.vx * dt;
-  for (const plat of game.level.platforms) {
+  for (let i = 0; i < game.level.platforms.length; i++) {
+    const plat = game.level.platforms[i];
     if (plat.crumbled) continue;
     if (rectOverlap(p.x, p.y, p.w, p.h, plat.x, plat.y, plat.w, plat.h)) {
       const movingFast = Math.abs(p.vx) > 360 || p.ragdollTimer > 0;
@@ -1002,12 +1069,8 @@ function updatePlayer(dt) {
     }
   }
 
-  if (p.x < -60) {
-    p.x = -60;
-    p.vx = Math.max(0, p.vx);
-  }
+  if (p.x < -60) { p.x = -60; p.vx = Math.max(0, p.vx); }
 
-  // Move Y & resolve floors/ceilings
   const prevBottom = p.y + p.h;
   const prevVy = p.vy;
   const wasGrounded = p.grounded;
@@ -1016,7 +1079,8 @@ function updatePlayer(dt) {
   p.onPlatform = null;
   p.onIce = false;
 
-  for (const plat of game.level.platforms) {
+  for (let i = 0; i < game.level.platforms.length; i++) {
+    const plat = game.level.platforms[i];
     if (plat.crumbled) continue;
     if (rectOverlap(p.x, p.y, p.w, p.h, plat.x, plat.y, plat.w, plat.h)) {
       if (p.vy >= 0 && prevBottom <= plat.y + 22) {
@@ -1035,8 +1099,8 @@ function updatePlayer(dt) {
             const hard = prevVy > 680;
             triggerSquash(p, hard ? 1.4 : 1.24, hard ? 0.68 : 0.8);
             if (!game.demoMode) sound.playLand(hard);
-            spawnParticles(p.x + p.w * 0.5, p.y + p.h, hard ? 10 : 5, {
-              colors: ['#fff', '#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: hard ? 180 : 100, lift: 25, size: 4, life: 0.32,
+            spawnParticles(p.x + p.w * 0.5, p.y + p.h, hard ? 8 : 4, {
+              colors: ['#fff', '#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: hard ? 180 : 100, lift: 25, size: 4, life: 0.3,
             });
             if (hard) spawnCallout(p.x + p.w * 0.5, p.y - 10, 'SPLAT!', '#fb923c', 22);
           }
@@ -1056,7 +1120,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // Footsteps (LOUD rubber squeak every step with Squeaky Boots!)
   if (p.grounded && Math.abs(p.vx) > 65 && p.ragdollTimer <= 0) {
     p.stepSoundTimer -= dt;
     if (p.stepSoundTimer <= 0) {
@@ -1087,16 +1150,16 @@ function updatePlayer(dt) {
   const pcx = p.x + p.w * 0.5;
   const pcy = p.y + p.h * 0.5;
 
-  // Power-Ups
   if (!game.demoMode) {
-    for (const pw of game.level.powerups) {
+    for (let i = 0; i < game.level.powerups.length; i++) {
+      const pw = game.level.powerups[i];
       if (pw.collected) continue;
       if (Math.hypot(pcx - pw.x, pcy - pw.y) < 38) {
         pw.collected = true;
         sound.playPowerup();
         if (pw.kind === 'armor') {
           p.plotArmor = true;
-          spawnCallout(pw.x, pw.y - 24, 'PLOT ARMOR!', '#fde047', 24);
+          spawnCallout(pw.x, pw.y - 24, 'PLOT ARMOUR!', '#fde047', 24);
         } else {
           p.squeakyTimer = 6.5;
           spawnCallout(pw.x, pw.y - 24, 'SQUEAKY BOOTS!', '#ff2a5f', 24);
@@ -1106,8 +1169,8 @@ function updatePlayer(dt) {
     }
   }
 
-  // Trampolines (Rubber Duck Squeak + Boing!)
-  for (const t of game.level.trampolines) {
+  for (let i = 0; i < game.level.trampolines.length; i++) {
+    const t = game.level.trampolines[i];
     if (rectOverlap(p.x, p.y, p.w, p.h, t.x - 4, t.y - 6, t.w + 8, t.h + 6) && p.vy >= -80) {
       p.y = t.y - p.h;
       p.vy = -t.power;
@@ -1118,14 +1181,14 @@ function updatePlayer(dt) {
       if (!game.demoMode) sound.playBoing();
       spawnCallout(pcx, p.y - 18, 'SQUEAK!', '#fde047', 26);
       spawnRing(t.x + t.w * 0.5, t.y, 26, '#fde047');
-      spawnParticles(t.x + t.w * 0.5, t.y, 10, {
+      spawnParticles(t.x + t.w * 0.5, t.y, 8, {
         colors: ['#fde047', '#ff5d6c', '#fff'], minSpeed: 90, maxSpeed: 240, lift: 120, size: 5,
       });
     }
   }
 
-  // Pinball Bumpers
-  for (const bm of game.level.bumpers) {
+  for (let i = 0; i < game.level.bumpers.length; i++) {
+    const bm = game.level.bumpers[i];
     const dx = pcx - bm.x;
     const dy = pcy - bm.y;
     const dist = Math.hypot(dx, dy);
@@ -1146,8 +1209,8 @@ function updatePlayer(dt) {
     }
   }
 
-  // Banana Peels (Giant Banana skin = 2× slip chaos & double Clout!)
-  for (const b of game.level.bananas) {
+  for (let i = 0; i < game.level.bananas.length; i++) {
+    const b = game.level.bananas[i];
     if (b.flying || b.cooldown > 0) continue;
     if (Math.abs(pcx - b.x) < 26 && Math.abs((p.y + p.h) - b.y) < 24 && p.vy >= -80) {
       b.cooldown = 3.2;
@@ -1166,9 +1229,8 @@ function updatePlayer(dt) {
       p.grounded = false;
       p.expression = 'surprised';
       p.lastFailReason = FAIL_CAUSES.banana.cause;
-      game.lastCauseKey = 'banana';
       triggerSquash(p, 1.35, 0.72);
-      spawnCallout(pcx, p.y - 24, doubleSlip ? 'MEGA SLIP!' : 'WHOOPS!', '#fde047', 27);
+      spawnCallout(pcx, p.y - 24, doubleSlip ? 'MEGA SLIP!' : 'WHOOPS!', '#fde047', 26);
       spawnParticles(b.x, b.y - 8, 8, {
         colors: ['#fde047', '#fff'], minSpeed: 60, maxSpeed: 200, lift: 90, size: 5, shape: 'star',
       });
@@ -1176,8 +1238,8 @@ function updatePlayer(dt) {
     }
   }
 
-  // Pigeon Splat Puddles
-  for (const pd of game.level.puddles) {
+  for (let i = 0; i < game.level.puddles.length; i++) {
+    const pd = game.level.puddles[i];
     if (pd.cooldown > 0) continue;
     if (Math.abs(pcx - pd.x) < pd.r + 12 && Math.abs((p.y + p.h) - pd.y) < 18 && p.grounded) {
       pd.cooldown = 1.6;
@@ -1189,14 +1251,13 @@ function updatePlayer(dt) {
       p.ragdollTimer = 0.35;
       p.ragdollSpin = (p.facing || 1) * 10;
       p.lastFailReason = FAIL_CAUSES.puddle.cause;
-      game.lastCauseKey = 'puddle';
       spawnCallout(pcx, p.y - 20, 'EW! SPLAT!', '#f8fafc', 22);
       addChaosEvent('Pigeon Splat', 85);
     }
   }
 
-  // Aggressive Traffic Cones
-  for (const cn of game.level.cones) {
+  for (let i = 0; i < game.level.cones.length; i++) {
+    const cn = game.level.cones[i];
     if (cn.hitCooldown > 0) continue;
     if (rectOverlap(p.x, p.y, p.w, p.h, cn.x - 16, cn.y - 42, 32, 42) && p.invulnTimer <= 0) {
       cn.hitCooldown = 0.9;
@@ -1206,96 +1267,85 @@ function updatePlayer(dt) {
     }
   }
 
-  // Giant Swinging Hammers
-  for (const hm of game.level.hammers) {
+  for (let i = 0; i < game.level.hammers.length; i++) {
+    const hm = game.level.hammers[i];
     const hx = hm.x + Math.sin(hm.angle) * hm.length;
     const hy = hm.y + Math.cos(hm.angle) * hm.length;
-    const hitR = hm.headW * 0.44;
-    if (circleRectOverlap(hx, hy, hitR, p.x, p.y, p.w, p.h) && p.invulnTimer <= 0) {
+    if (circleRectOverlap(hx, hy, hm.headW * 0.44, p.x, p.y, p.w, p.h) && p.invulnTimer <= 0) {
       const swingVel = (hm.angle - hm.prevAngle) / dt;
       const dir = swingVel === 0 ? (pcx < hx ? -1 : 1) : Math.sign(swingVel);
-      if (!game.demoMode) {
-        sound.playBonk();
-        game.hitstop = 0.06;
-      }
+      if (!game.demoMode) { sound.playBonk(); game.hitstop = 0.055; }
       hurtPlayer(28, 'hammer', dir * 680, -490, 0.85, 'YEET!', 'Hammer Hit');
     }
   }
 
-  // Rolling Balls & Rogue Shopping Carts
-  for (const ball of game.level.balls) {
+  for (let i = 0; i < game.level.balls.length; i++) {
+    const ball = game.level.balls[i];
     if (circleRectOverlap(ball.x, ball.y, ball.r * 0.9, p.x, p.y, p.w, p.h) && p.invulnTimer <= 0) {
       const dir = pcx < ball.x ? -1 : 1;
       const isCart = ball.kind === 'cart';
       const dmg = ball.kind === 'beach' ? 16 : 26;
-      if (!game.demoMode) {
-        sound.playBonk();
-        game.hitstop = 0.045;
-      }
+      if (!game.demoMode) { sound.playBonk(); game.hitstop = 0.04; }
       hurtPlayer(
-        dmg,
-        isCart ? 'cart' : 'ball',
-        dir * (isCart ? 610 : ball.kind === 'beach' ? 490 : 590),
-        -420,
-        0.65,
+        dmg, isCart ? 'cart' : 'ball',
+        dir * (isCart ? 610 : ball.kind === 'beach' ? 490 : 590), -420, 0.65,
         isCart ? 'CLEANUP AISLE 3!' : ball.kind === 'beach' ? 'BOOP!' : 'BONK!',
         isCart ? 'Rogue Cart' : 'Rolling Ball'
       );
     }
   }
 
-  // Coins
   if (!game.demoMode) {
-    for (const c of game.level.coins) {
+    for (let i = 0; i < game.level.coins.length; i++) {
+      const c = game.level.coins[i];
       if (c.collected) continue;
       if (Math.hypot(pcx - c.x, pcy - c.y) < (c.big ? 44 : 38)) {
         c.collected = true;
         game.runCoins += c.big ? 5 : 1;
         sound.playCoin(c.big);
-        spawnParticles(c.x, c.y, c.big ? 12 : 6, {
-          colors: ['#fde047', '#fffbeb', '#fbbf24'], minSpeed: 60, maxSpeed: 200, lift: 70, size: 4.5, shape: 'star', life: 0.45,
+        spawnParticles(c.x, c.y, c.big ? 10 : 5, {
+          colors: ['#fde047', '#fffbeb', '#fbbf24'], minSpeed: 60, maxSpeed: 200, lift: 70, size: 4.5, shape: 'star', life: 0.42,
         });
         if (c.big) spawnCallout(c.x, c.y - 18, '+5!', '#fde047', 24);
       }
     }
   }
 
-  // Checkpoints
-  for (const cp of game.level.checkpoints) {
+  for (let i = 0; i < game.level.checkpoints.length; i++) {
+    const cp = game.level.checkpoints[i];
     if (!cp.activated && Math.abs(pcx - cp.x) < 42 && Math.abs((p.y + p.h) - cp.y) < 110) {
       cp.activated = true;
       game.respawnPoint = { x: cp.x - p.w * 0.5, y: cp.y - p.h - 14 };
       if (!game.demoMode) {
         sound.playCheckpoint();
-        spawnConfettiBurst(cp.x, cp.y - 68, 22);
+        spawnConfettiBurst(cp.x, cp.y - 68, 20);
         spawnCallout(cp.x, cp.y - 96, 'CHECKPOINT!', '#4ade80', 22);
         game.hp = Math.min(MAX_HP, game.hp + 15);
       }
     }
   }
 
-  // Fake Finish Line Gag!
   if (game.level.fakeFinish && !game.level.fakeFinish.triggered && pcx >= game.level.fakeFinish.x) {
     game.level.fakeFinish.triggered = true;
     if (!game.demoMode) {
       sound.playFakeFinish();
-      spawnParticles(game.level.fakeFinish.x, game.level.fakeFinish.y - 90, 14, {
+      spawnParticles(game.level.fakeFinish.x, game.level.fakeFinish.y - 90, 12, {
         colors: ['#d4a373', '#e9c499', '#ff2a5f'], minSpeed: 60, maxSpeed: 220, lift: 90, size: 5,
       });
       spawnCallout(game.level.fakeFinish.x, game.level.fakeFinish.y - 155, 'SIKE!', '#ff2a5f', 32);
     }
   }
 
-  // Pit Fall!
   if (p.y > game.level.killY) {
     if (game.demoMode) {
       game.demoRespawnTimer = 0.01;
     } else {
       sound.playFall();
+      game.falls++;
+      save.totalFalls++;
       game.hp = Math.max(0, game.hp - 34);
       game.bonks++;
       p.lastFailReason = FAIL_CAUSES.pit.cause;
-      game.lastCauseKey = 'pit';
       addChaosEvent('Gravity Won', 70);
       if (game.hp <= 0) {
         flushChaosChain();
@@ -1307,21 +1357,23 @@ function updatePlayer(dt) {
     }
   }
 
-  // Real Finish Line!
   if (!game.demoMode && Number.isFinite(game.level.finishX) && pcx >= game.level.finishX) {
     flushChaosChain();
     triggerWin();
   }
 
-  // Apply spring wobble (extra wobbly for Inflatable T-Rex!)
   applySpringWobble(p, dt, game.time, outfit.perk === 'extraWobble');
 }
 
 // ==================== WIN / FAIL & SHARE CARD EXPORT ====================
+function starsToString(count) {
+  return '★'.repeat(count) + '☆'.repeat(5 - count);
+}
+
 function triggerWin() {
-  sound.playWin(); // Sad-yet-triumphant Kazoo Fanfare!
+  sound.playWin();
   game.player.expression = 'win';
-  spawnConfettiBurst(game.level.finishX, game.level.finishY - 120, 72);
+  spawnConfettiBurst(game.level.finishX, game.level.finishY - 120, 64);
 
   const cursedMult = save.cursedEnabled ? 1.5 : 1;
   const bonusCoins = 25 + game.levelIndex * 10;
@@ -1330,6 +1382,10 @@ function triggerWin() {
   save.coins += totalEarned;
 
   if (!save.clearedLevels.includes(game.levelIndex)) save.clearedLevels.push(game.levelIndex);
+  const stars = computeStarRating(true, game.hp, game.falls, game.bonks, game.elapsed, game.level);
+  if (!save.levelStars[game.levelIndex] || stars > save.levelStars[game.levelIndex]) {
+    save.levelStars[game.levelIndex] = stars;
+  }
 
   let isRecord = false;
   const prevBest = save.bestTimes[game.levelIndex];
@@ -1349,14 +1405,17 @@ function triggerWin() {
   const verdict = game.hp <= 24
     ? LOW_HP_VERDICT
     : WIN_VERDICTS[Math.floor(Math.random() * WIN_VERDICTS.length)];
+  const starStr = starsToString(stars);
 
   game.lastShareSummary = {
     type: 'win',
     title: game.mode === 'timetrial' && medal === 'gold' ? 'GOLD LEGEND!' : 'LEVEL CLEARED!',
     subtitle: verdict,
+    stars: starStr,
     stat1Label: 'TIME',
     stat1Val: formatTime(game.elapsed),
     coins: `+${totalEarned}`,
+    falls: String(game.falls),
     bonks: String(game.bonks),
     clout: `+${game.runClout}`,
     levelName: game.level.name,
@@ -1365,10 +1424,11 @@ function triggerWin() {
 
   document.getElementById('win-medal').textContent = medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : medal === 'bronze' ? '🥉' : '🏆';
   document.getElementById('win-title').textContent = game.lastShareSummary.title;
+  document.getElementById('win-stars').textContent = starStr;
   document.getElementById('win-verdict').textContent = verdict;
   document.getElementById('win-time').textContent = formatTime(game.elapsed);
   document.getElementById('win-coins').textContent = `+${totalEarned}`;
-  document.getElementById('win-bonks').textContent = game.bonks;
+  document.getElementById('win-falls').textContent = game.falls;
   document.getElementById('win-clout').textContent = `+${game.runClout}`;
   const curseTag = document.getElementById('win-cursed-tag');
   curseTag.classList.toggle('hidden', !save.cursedEnabled);
@@ -1380,7 +1440,7 @@ function triggerWin() {
 }
 
 function triggerFail() {
-  sound.playFail(); // Vine Boom + Sad Kazoo!
+  sound.playFail();
   const cloutCoins = Math.floor(game.runClout / 10);
   const earned = game.runCoins + cloutCoins;
   save.coins += earned;
@@ -1397,14 +1457,17 @@ function triggerFail() {
   const stat1Val = game.mode === 'endless'
     ? `${game.distance}m`
     : `${Math.max(0, Math.min(99, Math.floor(((game.player.x - game.level.spawn.x) / Math.max(1, game.level.finishX - game.level.spawn.x)) * 100)))}%`;
+  const starStr = starsToString(computeStarRating(false, 0, game.falls, game.bonks, game.elapsed, game.level));
 
   game.lastShareSummary = {
     type: 'fail',
     title: game.deathFreeze.caption || 'SKILL ISSUE',
     subtitle: game.player.lastFailReason,
+    stars: starStr,
     stat1Label,
     stat1Val,
     coins: `+${earned}`,
+    falls: String(game.falls),
     bonks: String(game.bonks),
     clout: `+${game.runClout}`,
     levelName: game.level.name,
@@ -1412,11 +1475,12 @@ function triggerFail() {
   };
 
   document.getElementById('fail-title').textContent = game.lastShareSummary.title;
+  document.getElementById('fail-stars').textContent = starStr;
   document.getElementById('fail-reason').textContent = game.player.lastFailReason;
   document.getElementById('fail-stat1-label').textContent = stat1Label;
   document.getElementById('fail-stat1-val').textContent = stat1Val;
   document.getElementById('fail-coins').textContent = `+${earned}`;
-  document.getElementById('fail-bonks').textContent = game.bonks;
+  document.getElementById('fail-falls').textContent = game.falls;
   document.getElementById('fail-clout').textContent = `+${game.runClout}`;
   document.getElementById('fail-record-badge').classList.toggle('hidden', !isRecord);
 
@@ -1428,14 +1492,15 @@ function copyShareSummary(btnId) {
   if (!s) return;
   const text = [
     `FLIP FLOP CITY — ${s.levelName}`,
-    `${s.title} (${s.stat1Label}: ${s.stat1Val} | Bonks: ${s.bonks} | Clout: ${s.clout})`,
+    `${s.stars} ${s.title}`,
+    `${s.stat1Label}: ${s.stat1Val} | Coins: ${s.coins} | Falls: ${s.falls} | Clout: ${s.clout}`,
     s.subtitle,
     s.cursed ? `Cursed Mode: ${s.cursed}` : null,
   ].filter(Boolean).join('\n');
   navigator.clipboard?.writeText(text).catch(() => {});
   const btn = document.getElementById(btnId);
   const old = btn.textContent;
-  btn.textContent = '✅ COPIED!';
+  btn.textContent = 'COPIED!';
   setTimeout(() => { btn.textContent = old; }, 1400);
 }
 
@@ -1444,64 +1509,66 @@ function downloadShareCardPng() {
   if (!s) return;
   const c = document.createElement('canvas');
   c.width = 720;
-  c.height = 420;
+  c.height = 440;
   const g = c.getContext('2d');
 
-  // Vibrant poster background
-  const grad = g.createLinearGradient(0, 0, 0, 420);
+  const grad = g.createLinearGradient(0, 0, 0, 440);
   grad.addColorStop(0, s.type === 'win' ? '#38bdf8' : '#ff2a5f');
   grad.addColorStop(1, s.type === 'win' ? '#4ade80' : '#0f172a');
   g.fillStyle = grad;
-  g.fillRect(0, 0, 720, 420);
+  g.fillRect(0, 0, 720, 440);
 
-  // Cream card panel
-  g.fillStyle = '#fffdf7';
-  g.strokeStyle = '#1e293b';
+  g.fillStyle = '#fffdf8';
+  g.strokeStyle = '#172033';
   g.lineWidth = 10;
   g.beginPath();
-  g.roundRect(36, 36, 648, 348, 32);
+  g.roundRect(36, 32, 648, 376, 32);
   g.fill();
   g.stroke();
 
-  g.fillStyle = '#1e293b';
-  g.font = '700 22px Fredoka, sans-serif';
+  g.fillStyle = '#172033';
+  g.font = '700 21px Fredoka, system-ui, sans-serif';
   g.textAlign = 'center';
-  g.fillText(`FLIP FLOP CITY • ${s.levelName.toUpperCase()}`, 360, 86);
+  g.fillText(`FLIP FLOP CITY • ${s.levelName.toUpperCase()}`, 360, 82);
 
   g.fillStyle = s.type === 'win' ? '#16a34a' : '#e11d48';
-  g.font = '700 54px Fredoka, sans-serif';
-  g.fillText(s.title, 360, 152);
+  g.font = '700 50px Fredoka, system-ui, sans-serif';
+  g.fillText(s.title, 360, 140);
 
-  g.fillStyle = '#1e293b';
-  g.font = '700 24px Nunito, sans-serif';
-  g.fillText(s.subtitle, 360, 200);
+  g.fillStyle = s.type === 'win' ? '#f59e0b' : '#fb7185';
+  g.font = '700 32px system-ui, sans-serif';
+  g.fillText(s.stars, 360, 182);
+
+  g.fillStyle = '#172033';
+  g.font = '700 22px Nunito, system-ui, sans-serif';
+  g.fillText(s.subtitle, 360, 224);
 
   const boxes = [
     [s.stat1Label, s.stat1Val],
-    ['BONKS', s.bonks],
+    ['FALLS', s.falls],
     ['CLOUT', s.clout],
     ['COINS', s.coins],
   ];
   boxes.forEach(([lbl, val], i) => {
     const bx = 76 + i * 146;
     g.fillStyle = '#fef9c3';
-    g.strokeStyle = '#1e293b';
+    g.strokeStyle = '#172033';
     g.lineWidth = 4;
     g.beginPath();
-    g.roundRect(bx, 238, 128, 86, 18);
+    g.roundRect(bx, 256, 128, 86, 18);
     g.fill();
     g.stroke();
     g.fillStyle = '#475569';
-    g.font = '800 14px Nunito, sans-serif';
-    g.fillText(lbl, bx + 64, 266);
-    g.fillStyle = '#1e293b';
-    g.font = '700 28px Fredoka, sans-serif';
-    g.fillText(val, bx + 64, 302);
+    g.font = '800 14px Nunito, system-ui, sans-serif';
+    g.fillText(lbl, bx + 64, 284);
+    g.fillStyle = '#172033';
+    g.font = '700 27px Fredoka, system-ui, sans-serif';
+    g.fillText(val, bx + 64, 320);
   });
 
   g.fillStyle = '#64748b';
-  g.font = '700 16px Fredoka, sans-serif';
-  g.fillText(s.cursed ? `Cursed City: ${s.cursed}` : 'Wobble. Fall. Get back up. Become a legend.', 360, 356);
+  g.font = '700 16px Fredoka, system-ui, sans-serif';
+  g.fillText(s.cursed ? `Cursed City: ${s.cursed}` : 'Wobble. Fall. Get back up. Become a legend.', 360, 380);
 
   const link = document.createElement('a');
   link.download = `flip-flop-city-${s.type}.png`;
@@ -1514,35 +1581,61 @@ function getGhostFrame() {
   if (game.mode !== 'timetrial' || !game.ghostPlayback || !game.ghostPlayback.length) return null;
   const t = game.elapsed;
   const arr = game.ghostPlayback;
-  let frame = arr[0];
+  let f = arr[0];
   for (let i = 0; i < arr.length; i++) {
-    if (arr[i].t <= t) frame = arr[i];
+    if (arr[i].t <= t) f = arr[i];
     else break;
   }
-  return frame;
+  return f;
 }
 
-// ==================== MAIN RENDER LOOP ====================
+// ==================== MAIN RENDER LOOP (SINGLE RAF GUARD) ====================
+let rafId = null;
 let lastTs = performance.now();
 let accumulator = 0;
-const FIXED_DT = 1 / 60;
+
+function updatePerfStats(rawDt) {
+  perf.lastFrameMs = rawDt * 1000;
+  perf.frames++;
+  perf.elapsed += rawDt;
+  if (perf.elapsed >= 0.5) {
+    perf.curFps = Math.round(perf.frames / perf.elapsed);
+    perf.avgFps = Math.round(perf.avgFps * 0.65 + perf.curFps * 0.35);
+    const windowSec = perf.elapsed;
+    perf.frames = 0;
+    perf.elapsed = 0;
+
+    // Sustained low-FPS downgrade prompt (only after >3s continuously below 28 FPS in active play!)
+    if (game.screen === 'playing' && !perf.suggestDismissed && getQuality() !== 'low') {
+      if (perf.curFps < 28) {
+        perf.lowFpsStreak += windowSec;
+        if (perf.lowFpsStreak >= 3.0) {
+          perf.suggestedQuality = getQuality() === 'high' ? 'medium' : 'low';
+          fpsSuggestTarget.textContent = perf.suggestedQuality.toUpperCase();
+          fpsSuggestToast.classList.remove('hidden');
+        }
+      } else {
+        perf.lowFpsStreak = 0;
+      }
+    }
+
+    if (perfOverlayEnabled) {
+      const entCount = game.level.platforms.length + game.level.coins.length +
+        game.level.balls.length + game.level.cones.length +
+        game.level.pigeons.length + activeParticles.length + activeCallouts.length;
+      perfFpsEl.textContent = `FPS: ${perf.curFps} (avg ${perf.avgFps})`;
+      perfMsEl.textContent = `Frame: ${perf.lastFrameMs.toFixed(1)} ms`;
+      perfEntEl.textContent = `Entities: ${entCount} (pool ${particlePool.length})`;
+      perfMetaEl.textContent = `DPR: ${perf.dpr.toFixed(2)} • ${getQuality().toUpperCase()}`;
+    }
+  }
+}
 
 function frame(ts) {
-  const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+  const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
 
-  // Lightweight smoothed FPS readout (updates ~2x/sec)
-  fpsFrames++;
-  fpsTimer += rawDt;
-  if (fpsTimer >= 0.45 && hudFpsEl) {
-    const fps = Math.round(fpsFrames / fpsTimer);
-    hudFpsEl.textContent = `${fps} FPS`;
-    hudFpsEl.style.color = fps >= 50 ? '#86efac' : fps >= 35 ? '#fde047' : '#fca5a5';
-    fpsFrames = 0;
-    fpsTimer = 0;
-  }
-
-  if (game.screen !== 'paused') {
+  if (!document.hidden && game.screen !== 'paused') {
     accumulator += rawDt;
     while (accumulator >= FIXED_DT) {
       stepSimulation(FIXED_DT);
@@ -1556,8 +1649,8 @@ function frame(ts) {
     player: game.player,
     outfit: getOutfitById(save.equippedOutfit),
     time: game.time,
-    particles: game.particles,
-    callouts: game.callouts,
+    particles: activeParticles,
+    callouts: activeCallouts,
     ghostFrame: game.screen === 'playing' ? getGhostFrame() : null,
     tombstones: getCombinedTombstones(),
     cursedModifier: activeCurse(),
@@ -1567,8 +1660,29 @@ function frame(ts) {
   });
 
   if (game.screen === 'wardrobe') renderWardrobePreview();
-  requestAnimationFrame(frame);
+  updatePerfStats(rawDt);
+
+  rafId = requestAnimationFrame(frame);
 }
+
+function startMainLoop() {
+  if (rafId !== null) return;
+  lastTs = performance.now();
+  rafId = requestAnimationFrame(frame);
+}
+
+// Auto-pause on hidden tab & suspend music timer cleanly
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearInputs();
+    sound.suspendForHiddenTab();
+    if (game.screen === 'playing') setScreen('paused');
+  } else {
+    lastTs = performance.now();
+    accumulator = 0;
+    if (game.screen !== 'paused') sound.resumeFromVisibleTab();
+  }
+});
 
 // ==================== WARDROBE PREVIEW ====================
 const previewChar = createCharacterState(0, 0);
@@ -1631,7 +1745,7 @@ function renderWardrobeUI() {
     card.innerHTML = `
       <div class="outfit-swatch" style="background:${o.body}">${o.emoji}</div>
       <div class="outfit-title">${o.name}</div>
-      <div class="outfit-price">${isEq ? 'Wearing' : isOwned ? 'Owned' : `🪙 ${o.price}`}</div>
+      <div class="outfit-price">${isEq ? 'Wearing' : isOwned ? 'Owned' : `${o.price} coins`}</div>
     `;
     card.addEventListener('click', () => {
       sound.unlock();
@@ -1666,15 +1780,18 @@ function renderModesUI() {
   for (const lv of LEVEL_META) {
     const cleared = save.clearedLevels.includes(lv.id);
     const best = save.bestTimes[lv.id];
+    const stars = save.levelStars[lv.id] || 0;
     const medal = getMedalForTime(lv, best);
-    const medalEmoji = medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : medal === 'bronze' ? '🥉' : cleared ? '✅' : '▶';
+    const medalIcon = medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : medal === 'bronze' ? '🥉' : cleared ? '✅' : SVG_PLAY_MINI;
+    const metaText = best ? formatTime(best).slice(0, 5) : 'PLAY';
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = `level-tile${cleared ? ' cleared' : ''}`;
     tile.innerHTML = `
       <span class="level-num">${lv.num}</span>
       <span class="level-name">${lv.name}</span>
-      <span class="level-meta">${medalEmoji} ${best ? formatTime(best).slice(0, 5) : 'PLAY'}</span>
+      ${stars ? `<span style="font-size:0.68rem;color:#f59e0b">${starsToString(stars)}</span>` : ''}
+      <span class="level-meta">${medalIcon} ${metaText}</span>
     `;
     tile.addEventListener('click', () => startRun(game.pickerMode, lv.id));
     grid.appendChild(tile);
@@ -1700,7 +1817,18 @@ function syncKeyboardInput() {
   input.jumpHeld = keys.has('Space') || keys.has('ArrowUp') || keys.has('KeyW') || touchPointers.jump.size > 0;
 }
 
+canvas.addEventListener('pointerdown', () => {
+  sound.unlock();
+  skipDeathFreezeIfActive();
+});
+
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'Backquote') {
+    perfOverlayEnabled = !perfOverlayEnabled;
+    perfOverlay.classList.toggle('hidden', !perfOverlayEnabled);
+    return;
+  }
+  if (skipDeathFreezeIfActive()) return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') { toggleSfx(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -1735,6 +1863,7 @@ function bindTouchBtn(id, key) {
   const press = (e) => {
     e.preventDefault();
     sound.unlock();
+    skipDeathFreezeIfActive();
     touchPointers[key].add(e.pointerId);
     el.classList.add('pressed');
     if (key === 'jump') input.jumpPressed = true;
@@ -1774,8 +1903,20 @@ function toggleMusic() {
 document.getElementById('btn-mute').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-music').addEventListener('click', toggleMusic);
-document.getElementById('btn-hud-gfx').addEventListener('click', toggleQuality);
-document.getElementById('btn-title-gfx').addEventListener('click', toggleQuality);
+document.getElementById('btn-hud-gfx').addEventListener('click', cycleQuality);
+document.getElementById('btn-title-gfx').addEventListener('click', cycleQuality);
+document.querySelectorAll('[data-quality-btn]').forEach((btn) => {
+  btn.addEventListener('click', () => { sound.unlock(); sound.playClick(); setQuality(btn.dataset.qualityBtn); });
+});
+document.getElementById('btn-fps-apply').addEventListener('click', () => {
+  sound.playClick();
+  setQuality(perf.suggestedQuality);
+});
+document.getElementById('btn-fps-dismiss').addEventListener('click', () => {
+  sound.playClick();
+  perf.suggestDismissed = true;
+  fpsSuggestToast.classList.add('hidden');
+});
 
 document.getElementById('btn-toggle-cursed').addEventListener('click', () => {
   sound.unlock();
@@ -1874,4 +2015,4 @@ updateCursedUI();
 updateCoinDisplays();
 loadDemoScene();
 setScreen('title');
-requestAnimationFrame(frame);
+startMainLoop();

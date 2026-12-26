@@ -347,4 +347,21 @@ export class SoundEngine {
       this.musicTimer = null;
     }
   }
+
+  suspendForHiddenTab() {
+    this.stopMusic();
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  resumeFromVisibleTab() {
+    if (!this.unlocked) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.musicMuted && !this.musicPlaying) {
+      this.startMusic();
+    }
+  }
 }

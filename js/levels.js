@@ -210,7 +210,6 @@ export function hydrateLevel(raw) {
     checkpoints: (raw.checkpoints || []).map((cp, i) => ({
       id: `cp_${i}`,
       activated: false,
-      wave: 0,
       ...cp,
     })),
     botTombstones: raw.botTombstones || [],
@@ -249,7 +248,7 @@ function level1() {
       { x: 3820, y: Y, w: 800, h: 320, type: 'solid' },
     ],
     bananas: [
-      { x: 685, y: Y },     // suspiciously right after first jump!
+      { x: 715, y: Y },     // clear of platform 2 grass lip, right after landing!
       { x: 1320, y: Y },
       { x: 2390, y: Y },
       { x: 4240, y: Y },    // two pixels before the real finish line!
@@ -283,7 +282,7 @@ function level1() {
     fakeFinish: { x: 3960, y: Y },
     coins: [
       ...coinRow(280, Y - 50, 4, 42),
-      ...coinArc(480, 650, Y - 50, 80, 4),
+      ...coinArc(475, 608, Y - 68, 82, 4),
       ...coinRow(1150, Y - 48, 5, 50),
       ...coinRow(1735, Y - 255, 3, 40),
       ...coinArc(2095, 2285, Y - 125, 42, 3),

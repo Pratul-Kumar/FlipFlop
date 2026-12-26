@@ -40,7 +40,6 @@ export function createCharacterState(x, y) {
     isBlinking: false,
     stepSoundTimer: 0,
     sweatTimer: 0,
-    lastSafePos: { x, y },
     lastFailReason: 'Forgot how gravity works.',
     // Power-ups
     squeakyTimer: 0,
@@ -509,22 +508,6 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
         ctx.arc(ex + ox + lookX * 0.25, ey + lookY * 0.45, expr === 'surprised' ? 1.8 : 2.3, 0, Math.PI * 2);
         ctx.fill();
       });
-    }
-
-    // Disco star shades over eyes
-    if (outfit.hat === 'shades' && !isGhost) {
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(ex - 11.5, ey - 4.5, 10, 8, 2.5);
-      ctx.roundRect(ex + 1.5, ey - 4.5, 10, 8, 2.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(ex - 1.5, ey - 1);
-      ctx.lineTo(ex + 1.5, ey - 1);
-      ctx.stroke();
     }
 
     // Cool Guy oversized sunglasses

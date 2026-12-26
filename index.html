@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Flip Flop City — Wobble. Fall. Get back up. Become a legend.</title>
-  <meta name="description" content="A colorful, hilarious physics obstacle course game with clearcoat shaders, dynamic reflections, translucent foliage, volumetric god rays, cascaded shadows, and meme chaos!">
-  <meta name="theme-color" content="#38bdf8">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff5d6c'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd93d' stroke='%231e293b' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%231e293b'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%231e293b' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3C/svg%3E">
+  <meta name="description" content="A colorful, hilarious physics obstacle course game built for desktop and mobile browsers.">
+  <meta name="theme-color" content="#29b6f6">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff4d63'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd43b' stroke='%23172033' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%23172033'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%23172033'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%23172033' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%23172033' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%23172033' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
@@ -16,7 +16,15 @@
   <div id="game-shell">
     <canvas id="game-canvas" aria-label="Flip Flop City game canvas"></canvas>
 
-    <!-- Sleek Minimal In-Game HUD -->
+    <!-- Dev-only Performance Overlay (hidden in production; toggle with ?perf=1 or backtick `) -->
+    <aside id="perf-overlay" class="perf-overlay hidden" aria-label="Performance metrics">
+      <div id="perf-fps">FPS: -- (avg --)</div>
+      <div id="perf-ms">Frame: -- ms</div>
+      <div id="perf-entities">Entities: --</div>
+      <div id="perf-meta">DPR: -- • HIGH</div>
+    </aside>
+
+    <!-- In-Game HUD -->
     <header id="hud" class="hud hidden" aria-label="Game status">
       <div class="hud-group hud-left">
         <div class="hud-pill level-pill" id="hud-mode-badge">LV 1</div>
@@ -33,7 +41,9 @@
 
       <div class="hud-group hud-center">
         <div class="progress-pill" id="hud-progress-wrap">
-          <span class="progress-flag start" aria-hidden="true">🏁</span>
+          <span class="progress-flag start" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4"/><path d="M4 4h14l-3 5 3 5H4" fill="currentColor"/></svg>
+          </span>
           <div class="progress-track">
             <div class="progress-fill" id="hud-progress-fill"></div>
             <div class="progress-runner" id="hud-progress-runner"></div>
@@ -41,7 +51,7 @@
           <span class="progress-text" id="hud-progress-text">0%</span>
         </div>
         <div class="timer-pill hidden" id="hud-timer-wrap">
-          <span aria-hidden="true">⏱</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg>
           <span id="hud-timer-text">00:00.00</span>
         </div>
         <div class="distance-pill hidden" id="hud-distance-wrap">
@@ -51,17 +61,27 @@
       </div>
 
       <div class="hud-group hud-right">
-        <div class="hud-pill fps-pill" id="hud-fps" title="Live frame rate">60 FPS</div>
         <div class="hud-pill coin-pill" id="hud-coins-wrap">
           <span class="coin-dot" aria-hidden="true"></span>
           <span id="hud-coins-text">0</span>
         </div>
-        <button class="hud-pill gfx-btn" id="btn-hud-gfx" type="button" title="Toggle Graphics Quality (HQ / PERF)">HQ</button>
+        <button class="hud-pill gfx-btn" id="btn-hud-gfx" type="button" title="Cycle Graphics Quality (LOW / MED / HIGH)">HIGH</button>
         <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
-        <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">↺</button>
-        <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc)">⏸</button>
+        <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.5"/></svg>
+        </button>
       </div>
     </header>
+
+    <!-- Sustained Low-FPS Suggestion Toast -->
+    <div id="fps-suggest-toast" class="fps-suggest-toast hidden" role="status" aria-live="polite">
+      <span>Frame rate looks low. Switch graphics to <strong id="fps-suggest-target">MEDIUM</strong>?</span>
+      <button class="mini-tab active" id="btn-fps-apply" type="button">Switch</button>
+      <button class="mini-tab" id="btn-fps-dismiss" type="button">Dismiss</button>
+    </div>
 
     <!-- Live Chaos Combo Toast -->
     <div id="chaos-toast" class="chaos-toast hidden" aria-live="polite">
@@ -72,15 +92,19 @@
     <!-- Touch Controls (shown on touch devices or narrow screens during play) -->
     <div id="touch-controls" class="touch-controls hidden" aria-label="Touch controls">
       <div class="touch-left">
-        <button class="touch-btn" id="touch-left" type="button" aria-label="Move Left">◀</button>
-        <button class="touch-btn" id="touch-right" type="button" aria-label="Move Right">▶</button>
+        <button class="touch-btn" id="touch-left" type="button" aria-label="Move Left">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 4.5 7 12l8.5 7.5z"/></svg>
+        </button>
+        <button class="touch-btn" id="touch-right" type="button" aria-label="Move Right">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 4.5 17 12l-8.5 7.5z"/></svg>
+        </button>
       </div>
       <div class="touch-right">
         <button class="touch-btn touch-jump" id="touch-jump" type="button" aria-label="Jump">JUMP</button>
       </div>
     </div>
 
-    <!-- Redesigned Title Screen Overlay -->
+    <!-- Title Screen Overlay (dock sits high so demo runner, coins & SAFE-ISH sign stay clearly visible!) -->
     <main id="screen-title" class="screen overlay-title">
       <div class="title-top-bar">
         <div class="hud-pill coin-pill bank-pill">
@@ -88,7 +112,7 @@
           <span id="title-bank-coins">0</span>
         </div>
         <div class="title-top-actions">
-          <button class="hud-pill gfx-btn" id="btn-title-gfx" type="button" title="Toggle Graphics Quality">HQ FX</button>
+          <button class="hud-pill gfx-btn" id="btn-title-gfx" type="button" title="Cycle Graphics Quality">HIGH</button>
           <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music"></button>
           <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound"></button>
         </div>
@@ -111,17 +135,19 @@
             <button class="btn btn-accent btn-dock" id="btn-open-wardrobe" type="button">OUTFITS</button>
           </div>
 
-          <div class="mode-quick-row" role="tablist" aria-label="Quick mode select">
-            <button class="chip chip-active" data-quick-mode="city" type="button">City Run</button>
-            <button class="chip" data-quick-mode="endless" type="button">Endless Chaos</button>
-            <button class="chip" data-quick-mode="timetrial" type="button">Time Trial</button>
-          </div>
+          <div class="title-meta-row">
+            <div class="mode-quick-row" role="tablist" aria-label="Quick mode select">
+              <button class="chip chip-active" data-quick-mode="city" type="button">City Run</button>
+              <button class="chip" data-quick-mode="endless" type="button">Endless Chaos</button>
+              <button class="chip" data-quick-mode="timetrial" type="button">Time Trial</button>
+            </div>
 
-          <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
-            <span class="cursed-emoji" id="title-cursed-emoji">🧼</span>
-            <span id="title-cursed-text">DAILY CURSE: Floor Is Soap</span>
-            <span class="cursed-state" id="title-cursed-state">ON</span>
-          </button>
+            <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
+              <span class="cursed-emoji" id="title-cursed-emoji">🧼</span>
+              <span id="title-cursed-text">CURSE: Floor Is Soap</span>
+              <span class="cursed-state" id="title-cursed-state">ON</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -132,6 +158,8 @@
           <span><kbd>Space</kbd> / <kbd>↑</kbd> Jump</span>
           <span class="hint-sep">•</span>
           <span><kbd>R</kbd> Retry</span>
+          <span class="hint-sep">•</span>
+          <span><kbd>Esc</kbd> Pause</span>
           <span class="hint-sep">•</span>
           <span><kbd>M</kbd> Mute</span>
         </p>
@@ -146,7 +174,9 @@
             <h2>Choose Your Disaster</h2>
             <p class="modal-sub" id="modes-cursed-banner">Today's Curse: Floor Is Soap (1.5× Coins!)</p>
           </div>
-          <button class="icon-btn" id="btn-close-modes" type="button" aria-label="Close modes">✕</button>
+          <button class="icon-btn" id="btn-close-modes" type="button" aria-label="Close modes">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
         </div>
 
         <div class="modes-grid">
@@ -206,14 +236,16 @@
         <div class="modal-header">
           <div>
             <h2>Wobble Wardrobe</h2>
-            <p class="modal-sub">Spend your hard-bounced coins & Chaos Clout on absurd meme skins.</p>
+            <p class="modal-sub">Sorted by price — spend coins & Chaos Clout on meme skins.</p>
           </div>
           <div class="wardrobe-head-right">
             <div class="hud-pill coin-pill">
               <span class="coin-dot" aria-hidden="true"></span>
               <span id="wardrobe-bank-coins">0</span>
             </div>
-            <button class="icon-btn" id="btn-close-wardrobe" type="button" aria-label="Close wardrobe">✕</button>
+            <button class="icon-btn" id="btn-close-wardrobe" type="button" aria-label="Close wardrobe">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+            </button>
           </div>
         </div>
 
@@ -229,11 +261,21 @@
       </div>
     </section>
 
-    <!-- Pause Modal -->
+    <!-- Pause Modal (with Graphics Quality Settings & proper spacing!) -->
     <section id="screen-pause" class="screen modal-backdrop hidden" aria-label="Game paused">
       <div class="modal-card modal-compact">
         <h2>Paused</h2>
-        <p class="modal-sub" id="pause-subtitle">Taking a breather from physics.</p>
+        <p class="modal-sub pause-sub" id="pause-subtitle">Taking a breather from physics.</p>
+
+        <div class="settings-row" aria-label="Graphics quality">
+          <span class="settings-label">Graphics</span>
+          <div class="quality-seg">
+            <button class="mini-tab" data-quality-btn="low" type="button">LOW</button>
+            <button class="mini-tab" data-quality-btn="medium" type="button">MED</button>
+            <button class="mini-tab" data-quality-btn="high" type="button">HIGH</button>
+          </div>
+        </div>
+
         <div class="modal-stack-btns">
           <button class="btn btn-primary" id="btn-resume" type="button">RESUME</button>
           <button class="btn btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
@@ -249,6 +291,7 @@
         <div class="share-stamp">FLIP FLOP CITY • VERIFIED RUN</div>
         <div class="result-medal" id="win-medal">🏆</div>
         <h2 id="win-title">LEGENDARY!</h2>
+        <div class="star-review" id="win-stars" aria-label="Star rating">★★★★★</div>
         <p class="modal-sub verdict-line" id="win-verdict">Barely legal engineering survived!</p>
 
         <div class="stats-row stats-row-4">
@@ -261,8 +304,8 @@
             <strong class="stat-val" id="win-coins">+0</strong>
           </div>
           <div class="stat-box">
-            <span class="stat-label">BONKS</span>
-            <strong class="stat-val" id="win-bonks">0</strong>
+            <span class="stat-label">FALLS</span>
+            <strong class="stat-val" id="win-falls">0</strong>
           </div>
           <div class="stat-box">
             <span class="stat-label">CLOUT</span>
@@ -271,7 +314,7 @@
         </div>
 
         <div class="cause-line hidden" id="win-cursed-tag">CURSED BONUS: 1.5×</div>
-        <div class="best-badge hidden" id="win-record-badge">✨ NEW RECORD!</div>
+        <div class="best-badge hidden" id="win-record-badge">NEW RECORD!</div>
 
         <div class="share-actions-row">
           <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">COPY</button>
@@ -294,6 +337,7 @@
         <div class="share-stamp fail-stamp">OFFICIAL WIPEOUT REPORT</div>
         <div class="result-medal" id="fail-emoji">💫</div>
         <h2 id="fail-title">SKILL ISSUE</h2>
+        <div class="star-review star-fail" id="fail-stars" aria-label="Star rating">★☆☆☆☆</div>
         <p class="modal-sub verdict-line" id="fail-reason">Cause of Death: Embarrassing Banana</p>
 
         <div class="stats-row stats-row-4">
@@ -306,8 +350,8 @@
             <strong class="stat-val" id="fail-coins">+0</strong>
           </div>
           <div class="stat-box">
-            <span class="stat-label">BONKS</span>
-            <strong class="stat-val" id="fail-bonks">3</strong>
+            <span class="stat-label">FALLS</span>
+            <strong class="stat-val" id="fail-falls">1</strong>
           </div>
           <div class="stat-box">
             <span class="stat-label">CLOUT</span>
@@ -315,7 +359,7 @@
           </div>
         </div>
 
-        <div class="best-badge hidden" id="fail-record-badge">🔥 NEW DISTANCE BEST!</div>
+        <div class="best-badge hidden" id="fail-record-badge">NEW DISTANCE BEST!</div>
 
         <div class="share-actions-row">
           <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">COPY</button>

@@ -1,42 +1,67 @@
 const STORAGE_KEY = 'flip_flop_city_save_v1';
 
+const VALID_QUALITIES = new Set(['low', 'medium', 'high']);
+
+export function detectDefaultQuality() {
+  try {
+    const cores = navigator.hardwareConcurrency || 4;
+    const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const narrow = window.innerWidth < 768;
+    const mem = navigator.deviceMemory || 4;
+    if (cores <= 2 || mem <= 2) return 'low';
+    if (isCoarse || narrow || cores <= 4) return 'medium';
+    return 'high';
+  } catch {
+    return 'medium';
+  }
+}
+
 const DEFAULT_SAVE = {
   coins: 0,
   ownedOutfits: ['classic'],
   equippedOutfit: 'classic',
   clearedLevels: [],
   bestTimes: {},       // { [levelId]: seconds }
+  levelStars: {},      // { [levelId]: 1..5 }
   ghosts: {},          // { [levelId]: [{t, x, y, f}] }
   tombstones: {},      // { [levelId]: [{x, y, text}] }
   endlessBest: 0,      // meters
   totalBonks: 0,
   totalSlips: 0,
+  totalFalls: 0,
   totalClout: 0,
   cursedEnabled: true,
   sfxMuted: false,
   musicMuted: false,
-  quality: 'high',
+  quality: null,       // null => auto-detect on first load
 };
 
 export function loadSave() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_SAVE);
+    const autoQ = detectDefaultQuality();
+    if (!raw) return { ...structuredClone(DEFAULT_SAVE), quality: autoQ };
     const parsed = JSON.parse(raw);
+    // Migrate legacy 'perf' => 'low'
+    let q = parsed.quality;
+    if (q === 'perf') q = 'low';
+    if (!VALID_QUALITIES.has(q)) q = autoQ;
     return {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
+      quality: q,
       ownedOutfits: Array.isArray(parsed.ownedOutfits) && parsed.ownedOutfits.length
         ? Array.from(new Set(['classic', ...parsed.ownedOutfits]))
         : ['classic'],
       clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : [],
       bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
+      levelStars: parsed.levelStars && typeof parsed.levelStars === 'object' ? parsed.levelStars : {},
       ghosts: parsed.ghosts && typeof parsed.ghosts === 'object' ? parsed.ghosts : {},
       tombstones: parsed.tombstones && typeof parsed.tombstones === 'object' ? parsed.tombstones : {},
       cursedEnabled: parsed.cursedEnabled !== undefined ? Boolean(parsed.cursedEnabled) : true,
     };
   } catch {
-    return structuredClone(DEFAULT_SAVE);
+    return { ...structuredClone(DEFAULT_SAVE), quality: detectDefaultQuality() };
   }
 }
 
@@ -44,7 +69,7 @@ export function persistSave(save) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
   } catch {
-    // Ignore quota errors (e.g. private browsing)
+    // Ignore quota / private browsing errors
   }
 }
 
@@ -65,6 +90,16 @@ export function getMedalForTime(level, seconds) {
   return null;
 }
 
+export function computeStarRating(won, hp, falls, bonks, seconds, level) {
+  if (!won) return 1;
+  let stars = 5;
+  if (falls >= 1) stars -= 1;
+  if (bonks >= 4) stars -= 1;
+  if (level?.medals && seconds > level.medals.silver) stars -= 1;
+  if (hp <= 24) stars = Math.min(5, stars); // 1px hero bonus vibe preserved
+  return Math.max(1, Math.min(5, stars));
+}
+
 export function formatTime(seconds) {
   const safe = Math.max(0, Number(seconds) || 0);
   const mins = Math.floor(safe / 60);
@@ -73,32 +108,11 @@ export function formatTime(seconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
-// Daily "Cursed City" Modifiers — rotates once per calendar day
 export const CURSED_MODIFIERS = [
-  {
-    id: 'soap',
-    name: 'Floor Is Soap',
-    emoji: '🧼',
-    desc: 'Every platform is dangerously slippery. Brakes removed!',
-  },
-  {
-    id: 'lowgrav',
-    name: 'Tiny Gravity',
-    emoji: '🪶',
-    desc: 'Moon physics enabled. Jumps are huge and falls are dramatic.',
-  },
-  {
-    id: 'hammers',
-    name: '2× Hammers',
-    emoji: '🔨',
-    desc: 'Overclocked hammers swinging at questionable speeds.',
-  },
-  {
-    id: 'banana_coins',
-    name: 'Coins Are Bananas',
-    emoji: '🍌',
-    desc: 'Every coin looks like a banana peel. Trust nobody.',
-  },
+  { id: 'soap', name: 'Floor Is Soap', emoji: '🧼', desc: 'Every platform is dangerously slippery. Brakes removed!' },
+  { id: 'lowgrav', name: 'Tiny Gravity', emoji: '🪶', desc: 'Moon physics enabled. Jumps are huge and falls are dramatic.' },
+  { id: 'hammers', name: '2× Hammers', emoji: '🔨', desc: 'Overclocked hammers swinging at questionable speeds.' },
+  { id: 'banana_coins', name: 'Coins Are Bananas', emoji: '🍌', desc: 'Every coin looks like a banana peel. Trust nobody.' },
 ];
 
 export function getDailyCursedModifier(dateObj = new Date()) {
