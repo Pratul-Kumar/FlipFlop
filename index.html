@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Flip Flop City — Wobble. Fall. Get back up. Become a legend.</title>
+  <meta name="description" content="A colorful, hilarious physics obstacle course game. Run, jump, slip on banana peels, get launched by giant hammers, collect coins, unlock outfits, and survive Flip Flop City!">
+  <meta name="theme-color" content="#38bdf8">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23ff6b6b'/%3E%3Ccircle cx='32' cy='28' r='16' fill='%23ffd93d' stroke='%231e293b' stroke-width='4'/%3E%3Ccircle cx='26' cy='26' r='3.5' fill='%231e293b'/%3E%3Ccircle cx='38' cy='26' r='3.5' fill='%231e293b'/%3E%3Cpath d='M25 35 Q32 42 39 35' fill='none' stroke='%231e293b' stroke-width='3.5' stroke-linecap='round'/%3E%3Crect x='14' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3Crect x='34' y='45' width='16' height='9' rx='4.5' fill='%2338bdf8' stroke='%231e293b' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Flip Flop City game canvas"></canvas>
+
+    <!-- In-Game HUD -->
+    <header id="hud" class="hud hidden" aria-label="Game status">
+      <div class="hud-group hud-left">
+        <div class="hud-pill level-pill" id="hud-mode-badge">LV 1</div>
+        <div class="health-pill" id="hud-health-wrap" title="Wobble Stability">
+          <span class="health-icon" id="hud-health-icon" aria-hidden="true">❤️</span>
+          <div class="health-track">
+            <div class="health-fill" id="hud-health-fill"></div>
+          </div>
+          <span class="health-label" id="hud-health-label">100</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="progress-pill" id="hud-progress-wrap">
+          <span class="progress-flag start" aria-hidden="true">🏁</span>
+          <div class="progress-track">
+            <div class="progress-fill" id="hud-progress-fill"></div>
+            <div class="progress-runner" id="hud-progress-runner"></div>
+          </div>
+          <span class="progress-text" id="hud-progress-text">0%</span>
+        </div>
+        <div class="timer-pill hidden" id="hud-timer-wrap">
+          <span aria-hidden="true">⏱️</span>
+          <span id="hud-timer-text">00:00.00</span>
+        </div>
+        <div class="distance-pill hidden" id="hud-distance-wrap">
+          <span id="hud-distance-text">0m</span>
+          <span class="tier-tag" id="hud-tier-tag">MILD OOPS</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill coin-pill" id="hud-coins-wrap">
+          <span class="coin-dot" aria-hidden="true"></span>
+          <span id="hud-coins-text">0</span>
+        </div>
+        <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)">🔊</button>
+        <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">↺</button>
+        <button class="icon-btn" id="btn-pause" type="button" aria-label="Pause game" title="Pause (Esc)">⏸</button>
+      </div>
+    </header>
+
+    <!-- Touch Controls (shown on touch devices or narrow screens during play) -->
+    <div id="touch-controls" class="touch-controls hidden" aria-label="Touch controls">
+      <div class="touch-left">
+        <button class="touch-btn" id="touch-left" type="button" aria-label="Move Left">◀</button>
+        <button class="touch-btn" id="touch-right" type="button" aria-label="Move Right">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn touch-jump" id="touch-jump" type="button" aria-label="Jump">JUMP</button>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay (transparent over live demo skyline) -->
+    <main id="screen-title" class="screen overlay-title">
+      <div class="title-top-bar">
+        <div class="hud-pill coin-pill bank-pill">
+          <span class="coin-dot" aria-hidden="true"></span>
+          <span id="title-bank-coins">0</span>
+        </div>
+        <div class="title-top-actions">
+          <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music">🎵</button>
+          <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound">🔊</button>
+        </div>
+      </div>
+
+      <div class="title-hero">
+        <div class="logo-stack">
+          <span class="logo-kicker">TOTALLY SAFE™ OBSTACLE CITY</span>
+          <h1 class="game-logo">
+            <span class="logo-word logo-flip">FLIP</span>
+            <span class="logo-word logo-flop">FLOP</span>
+            <span class="logo-word logo-city">CITY</span>
+          </h1>
+          <p class="tagline">Wobble. Fall. Get back up. Become a legend.</p>
+        </div>
+
+        <div class="title-actions">
+          <button class="btn btn-primary btn-play" id="btn-play-now" type="button">
+            <span>PLAY</span>
+          </button>
+          <div class="title-secondary-row">
+            <button class="btn btn-secondary" id="btn-open-modes" type="button">MODES</button>
+            <button class="btn btn-accent" id="btn-open-wardrobe" type="button">OUTFITS</button>
+          </div>
+        </div>
+
+        <div class="mode-quick-row" role="tablist" aria-label="Quick mode select">
+          <button class="chip chip-active" data-quick-mode="city" type="button">🏙️ City Run</button>
+          <button class="chip" data-quick-mode="endless" type="button">🌀 Endless Chaos</button>
+          <button class="chip" data-quick-mode="timetrial" type="button">⏱️ Time Trial</button>
+        </div>
+
+        <p class="control-hint" id="control-hint">
+          <span>Move:</span> <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd>
+          <span class="hint-sep">•</span>
+          <span>Jump:</span> <kbd>Space</kbd> / <kbd>↑</kbd>
+          <span class="hint-sep">•</span>
+          <span>Retry:</span> <kbd>R</kbd>
+        </p>
+      </div>
+    </main>
+
+    <!-- Mode & Level Select Modal -->
+    <section id="screen-modes" class="screen modal-backdrop hidden" aria-label="Game modes">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h2>Choose Your Disaster</h2>
+          <button class="icon-btn" id="btn-close-modes" type="button" aria-label="Close modes">✕</button>
+        </div>
+
+        <div class="modes-grid">
+          <button class="mode-card" id="mode-card-city" type="button">
+            <div class="mode-emoji">🏙️</div>
+            <div class="mode-info">
+              <h3>City Run</h3>
+              <p>5 goofy obstacle courses from Wobble Blvd to Grand Catastrophe.</p>
+            </div>
+            <span class="mode-badge" id="mode-city-progress">0/5</span>
+          </button>
+
+          <button class="mode-card mode-card-endless" id="mode-card-endless" type="button">
+            <div class="mode-emoji">🌀</div>
+            <div class="mode-info">
+              <h3>Endless Chaos</h3>
+              <p>Infinite traps that get more unhinged every 100 meters.</p>
+            </div>
+            <span class="mode-badge" id="mode-endless-best">Best: 0m</span>
+          </button>
+
+          <button class="mode-card mode-card-time" id="mode-card-timetrial" type="button">
+            <div class="mode-emoji">⏱️</div>
+            <div class="mode-info">
+              <h3>Time Trial</h3>
+              <p>Beat the clock, race your best ghost, and earn gold medals.</p>
+            </div>
+            <span class="mode-badge" id="mode-timetrial-medals">0 Medals</span>
+          </button>
+
+          <div class="mode-card mode-card-soon" aria-label="Friend Race coming soon">
+            <div class="mode-emoji">🧑‍🤝‍🧑</div>
+            <div class="mode-info">
+              <h3>Friend Race</h3>
+              <p>Push your friends into hammers in a future multiplayer update.</p>
+            </div>
+            <span class="mode-badge badge-soon">SOON</span>
+          </div>
+        </div>
+
+        <div class="level-picker">
+          <div class="level-picker-head">
+            <h3 id="level-picker-title">City Run Levels</h3>
+            <div class="picker-tabs">
+              <button class="mini-tab active" data-picker-mode="city" type="button">City Run</button>
+              <button class="mini-tab" data-picker-mode="timetrial" type="button">Time Trial</button>
+            </div>
+          </div>
+          <div class="level-grid" id="level-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Wardrobe / Outfits Modal -->
+    <section id="screen-wardrobe" class="screen modal-backdrop hidden" aria-label="Outfits wardrobe">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <div>
+            <h2>Wobble Wardrobe</h2>
+            <p class="modal-sub">Spend your hard-bounced coins on dangerously stylish outfits.</p>
+          </div>
+          <div class="wardrobe-head-right">
+            <div class="hud-pill coin-pill">
+              <span class="coin-dot" aria-hidden="true"></span>
+              <span id="wardrobe-bank-coins">0</span>
+            </div>
+            <button class="icon-btn" id="btn-close-wardrobe" type="button" aria-label="Close wardrobe">✕</button>
+          </div>
+        </div>
+
+        <div class="wardrobe-layout">
+          <div class="wardrobe-preview-box">
+            <canvas id="preview-canvas" width="240" height="240"></canvas>
+            <div class="preview-name" id="preview-outfit-name">Flip Flop Classic</div>
+            <div class="preview-desc" id="preview-outfit-desc">Ready to trip gracefully.</div>
+            <button class="btn btn-primary btn-sm" id="btn-outfit-action" type="button">EQUIPPED</button>
+          </div>
+          <div class="outfit-grid" id="outfit-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Modal -->
+    <section id="screen-pause" class="screen modal-backdrop hidden" aria-label="Game paused">
+      <div class="modal-card modal-compact">
+        <h2>Paused</h2>
+        <p class="modal-sub" id="pause-subtitle">Taking a breather from physics.</p>
+        <div class="modal-stack-btns">
+          <button class="btn btn-primary" id="btn-resume" type="button">RESUME</button>
+          <button class="btn btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
+          <button class="btn btn-accent" id="btn-pause-wardrobe" type="button">OUTFITS</button>
+          <button class="btn btn-ghost" id="btn-pause-menu" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory Modal -->
+    <section id="screen-win" class="screen modal-backdrop hidden" aria-label="Level complete">
+      <div class="modal-card modal-compact win-card">
+        <div class="result-medal" id="win-medal">🏆</div>
+        <h2 id="win-title">LEGENDARY!</h2>
+        <p class="modal-sub verdict-line" id="win-verdict">Barely legal engineering survived!</p>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-label">TIME</span>
+            <strong class="stat-val" id="win-time">00:00.00</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">COINS</span>
+            <strong class="stat-val" id="win-coins">+0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BONKS</span>
+            <strong class="stat-val" id="win-bonks">0</strong>
+          </div>
+        </div>
+
+        <div class="best-badge hidden" id="win-record-badge">✨ NEW RECORD!</div>
+
+        <div class="modal-stack-btns">
+          <button class="btn btn-primary" id="btn-win-next" type="button">NEXT LEVEL</button>
+          <div class="btn-pair">
+            <button class="btn btn-secondary" id="btn-win-retry" type="button">REPLAY</button>
+            <button class="btn btn-ghost" id="btn-win-menu" type="button">MENU</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fail / Game Over Modal -->
+    <section id="screen-fail" class="screen modal-backdrop hidden" aria-label="Wipeout">
+      <div class="modal-card modal-compact fail-card">
+        <div class="result-medal" id="fail-emoji">💫</div>
+        <h2 id="fail-title">TOTAL WIPEOUT!</h2>
+        <p class="modal-sub verdict-line" id="fail-reason">Bonked by a giant hammer into next Tuesday.</p>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-label" id="fail-stat1-label">PROGRESS</span>
+            <strong class="stat-val" id="fail-stat1-val">42%</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">COINS</span>
+            <strong class="stat-val" id="fail-coins">+0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BONKS</span>
+            <strong class="stat-val" id="fail-bonks">3</strong>
+          </div>
+        </div>
+
+        <div class="best-badge hidden" id="fail-record-badge">🔥 NEW DISTANCE BEST!</div>
+
+        <div class="modal-stack-btns">
+          <button class="btn btn-primary" id="btn-fail-retry" type="button">TRY AGAIN</button>
+          <div class="btn-pair">
+            <button class="btn btn-accent" id="btn-fail-wardrobe" type="button">OUTFITS</button>
+            <button class="btn btn-ghost" id="btn-fail-menu" type="button">MENU</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>

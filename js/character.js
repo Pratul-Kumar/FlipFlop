@@ -1,0 +1,584 @@
+// Articulated spring-physics wobbly bean character ("Flip Flop Legend")
+// Uses a damped harmonic oscillator for torso lean, head bobble, arm flail, and squash/stretch.
+
+export function createCharacterState(x, y) {
+  return {
+    x,
+    y,
+    w: 34,
+    h: 54,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    grounded: false,
+    onPlatform: null,
+    onIce: false,
+    coyoteTimer: 0,
+    jumpBuffer: 0,
+    // Secondary wobble springs
+    tilt: 0,
+    tiltV: 0,
+    headAngle: 0,
+    headV: 0,
+    headOffX: 0,
+    headOffY: 0,
+    squashX: 1,
+    squashY: 1,
+    squashV: 0,
+    walkPhase: 0,
+    armWaveL: 0,
+    armWaveR: 0,
+    // Comedy ragdoll / knockback state
+    ragdollTimer: 0,
+    ragdollAngle: 0,
+    ragdollSpin: 0,
+    slipTimer: 0,
+    invulnTimer: 0,
+    // Expressions & fluff
+    expression: 'happy', // happy | surprised | dizzy | bonk | effort | win
+    blinkTimer: 2.5,
+    isBlinking: false,
+    stepSoundTimer: 0,
+    sweatTimer: 0,
+    lastSafePos: { x, y },
+    lastFailReason: 'Forgot how gravity works.',
+  };
+}
+
+export function triggerSquash(p, targetX, targetY) {
+  p.squashX = targetX;
+  p.squashY = targetY;
+}
+
+export function applySpringWobble(p, dt, time) {
+  // Body tilt tracks horizontal acceleration & ice slide
+  const targetTilt = p.ragdollTimer > 0
+    ? 0
+    : Math.max(-0.42, Math.min(0.42, p.vx * 0.00095 + (p.slipTimer > 0 ? Math.sin(time * 28) * 0.35 : 0)));
+  const kTilt = 95;
+  const dTilt = 10;
+  p.tiltV += (kTilt * (targetTilt - p.tilt) - dTilt * p.tiltV) * dt;
+  p.tilt += p.tiltV * dt;
+
+  // Oversized bobble head spring (lags comically behind movement!)
+  const targetHead = p.ragdollTimer > 0
+    ? Math.sin(time * 26) * 0.45
+    : Math.max(-0.55, Math.min(0.55, -p.vx * 0.0008 + Math.sin(p.walkPhase) * (Math.abs(p.vx) > 20 && p.grounded ? 0.14 : 0.03)));
+  const kHead = 135;
+  const dHead = 9.5;
+  p.headV += (kHead * (targetHead - p.headAngle) - dHead * p.headV) * dt;
+  p.headAngle += p.headV * dt;
+  p.headOffX = Math.sin(p.headAngle) * 5;
+  p.headOffY = Math.abs(Math.sin(p.walkPhase * 2)) * (p.grounded && Math.abs(p.vx) > 25 ? -2.2 : 0);
+
+  // Volume-preserving squash & stretch recovery
+  const kSq = 210;
+  const dSq = 14;
+  p.squashV += (kSq * (1 - p.squashX) - dSq * p.squashV) * dt;
+  p.squashX = Math.max(0.62, Math.min(1.48, p.squashX + p.squashV * dt));
+  p.squashY = Math.max(0.62, Math.min(1.48, 1 / p.squashX));
+
+  // Walk cycle & flailing arms
+  const speed = Math.abs(p.vx);
+  if (p.grounded && speed > 15 && p.ragdollTimer <= 0) {
+    p.walkPhase += dt * (4 + speed * 0.032) * (p.onIce ? 1.55 : 1);
+  } else if (!p.grounded) {
+    p.walkPhase += dt * 11;
+  } else {
+    p.walkPhase += dt * 2.2;
+  }
+
+  const panic = p.ragdollTimer > 0 || p.slipTimer > 0 || p.vy < -420 || p.vy > 480;
+  if (panic) {
+    p.armWaveL = Math.sin(time * 24) * 1.15 - 1.1;
+    p.armWaveR = Math.cos(time * 26) * 1.15 - 1.1;
+  } else if (!p.grounded) {
+    p.armWaveL = -0.9 + Math.sin(time * 12) * 0.3;
+    p.armWaveR = -0.9 + Math.cos(time * 12) * 0.3;
+  } else if (speed > 25) {
+    p.armWaveL = Math.sin(p.walkPhase) * 0.8;
+    p.armWaveR = -Math.sin(p.walkPhase) * 0.8;
+  } else {
+    p.armWaveL = 0.2 + Math.sin(time * 3.5) * 0.08;
+    p.armWaveR = 0.2 + Math.cos(time * 3.5) * 0.08;
+  }
+
+  // Blinking
+  p.blinkTimer -= dt;
+  if (p.blinkTimer <= 0) {
+    if (p.isBlinking) {
+      p.isBlinking = false;
+      p.blinkTimer = 2.0 + Math.random() * 3.0;
+    } else {
+      p.isBlinking = true;
+      p.blinkTimer = 0.12;
+    }
+  }
+}
+
+export function drawCharacter(ctx, p, outfit, time, opts = {}) {
+  const cx = opts.cx ?? (p.x + p.w * 0.5);
+  const footY = opts.footY ?? (p.y + p.h);
+  const scale = opts.scale ?? 1;
+  const alpha = opts.alpha ?? 1;
+  const isGhost = !!opts.ghost;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, footY);
+  ctx.scale(scale, scale);
+
+  // Subtle flashing while briefly invulnerable after bonk (skip in ghost/preview)
+  if (!opts.preview && !isGhost && p.invulnTimer > 0 && Math.floor(time * 18) % 2 === 0) {
+    ctx.globalAlpha = alpha * 0.58;
+  }
+
+  // Ragdoll spins around torso center!
+  if (p.ragdollTimer > 0) {
+    ctx.translate(0, -26);
+    ctx.rotate(p.ragdollAngle);
+    ctx.translate(0, 26);
+  } else {
+    ctx.rotate(p.tilt);
+  }
+
+  ctx.scale(p.squashX, p.squashY);
+
+  const ink = isGhost ? 'rgba(30,41,59,0.5)' : '#1e293b';
+  const strokeW = 3;
+  const bodyColor = isGhost ? '#93c5fd' : outfit.body;
+  const bellyColor = isGhost ? '#dbeafe' : outfit.belly;
+  const headColor = isGhost ? '#bae6fd' : outfit.head;
+  const limbColor = isGhost ? '#93c5fd' : outfit.limb;
+  const shoeColor = isGhost ? '#38bdf8' : outfit.shoe;
+  const strapColor = isGhost ? '#ffffff' : outfit.strap;
+
+  // Royal cape behind torso
+  if (outfit.cape && !isGhost) {
+    const capeWave = Math.sin(time * 10 + p.walkPhase) * 6 - p.vx * 0.03;
+    ctx.save();
+    ctx.fillStyle = outfit.cape;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = strokeW;
+    ctx.beginPath();
+    ctx.moveTo(-p.facing * 6, -34);
+    ctx.quadraticCurveTo(-p.facing * 26 + capeWave, -18, -p.facing * 22 + capeWave * 1.4, -3);
+    ctx.lineTo(-p.facing * 4, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Legs + iconic chunky Flip-Flops!
+  const speed = Math.abs(p.vx);
+  const legSwing = p.ragdollTimer > 0
+    ? Math.sin(time * 28) * 14
+    : (!p.grounded ? 7 : Math.sin(p.walkPhase) * Math.min(11, 3 + speed * 0.03));
+  const legLiftL = p.ragdollTimer > 0 ? Math.abs(Math.cos(time * 24)) * 9 : Math.max(0, Math.cos(p.walkPhase) * (speed > 20 ? 7 : 0));
+  const legLiftR = p.ragdollTimer > 0 ? Math.abs(Math.sin(time * 24)) * 9 : Math.max(0, -Math.cos(p.walkPhase) * (speed > 20 ? 7 : 0));
+
+  const drawLeg = (hipX, swing, lift, phaseSign) => {
+    const footX = hipX + swing;
+    const fy = -5 - lift;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(hipX, -15);
+    ctx.lineTo(footX, fy);
+    ctx.stroke();
+
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(hipX, -15);
+    ctx.lineTo(footX, fy);
+    ctx.stroke();
+
+    // Flip-flop sandal
+    ctx.translate(footX + p.facing * 3, fy + 2);
+    ctx.rotate(p.ragdollTimer > 0 ? phaseSign * 0.7 : (!p.grounded ? phaseSign * 0.35 : -lift * 0.05 * p.facing));
+    ctx.fillStyle = shoeColor;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(-9, -2, 18, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Sandal strap
+    ctx.strokeStyle = strapColor;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-4, -1);
+    ctx.quadraticCurveTo(p.facing * 3, -7, 6, -1);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawLeg(-7, -legSwing, legLiftL, -1);
+  drawLeg(7, legSwing, legLiftR, 1);
+
+  // Back arm
+  const drawArm = (shoulderX, angle, isFront) => {
+    ctx.save();
+    ctx.translate(shoulderX, -31);
+    ctx.rotate(angle);
+    ctx.lineCap = 'round';
+    // Outline
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(isFront ? 6 : -6, 9, isFront ? 9 : -9, 17);
+    ctx.stroke();
+    // Fill
+    ctx.strokeStyle = limbColor;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(isFront ? 6 : -6, 9, isFront ? 9 : -9, 17);
+    ctx.stroke();
+    // Cute mitten hand
+    ctx.fillStyle = headColor;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.arc(isFront ? 9 : -9, 17, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  drawArm(-11, p.armWaveL + 0.55, false);
+
+  // Chubby bean torso
+  ctx.fillStyle = bodyColor;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = strokeW;
+  ctx.beginPath();
+  ctx.roundRect(-14, -36, 28, 25, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  // Belly patch
+  ctx.fillStyle = bellyColor;
+  ctx.beginPath();
+  ctx.ellipse(p.facing * 2, -23, 8, 8.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Safety vest reflective stripes for Builder outfit
+  if (outfit.id === 'builder' && !isGhost) {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-12, -26, 24, 3.5);
+    ctx.fillRect(-12, -19, 24, 3.5);
+  }
+  // Chef neckerchief
+  if (outfit.id === 'chef' && !isGhost) {
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -35);
+    ctx.lineTo(10, -35);
+    ctx.lineTo(3, -27);
+    ctx.lineTo(-3, -27);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Front arm
+  drawArm(11, -p.armWaveR - 0.55, true);
+
+  // Oversized bobble head
+  ctx.save();
+  ctx.translate(p.headOffX, -42 + p.headOffY);
+  ctx.rotate(p.headAngle);
+
+  ctx.fillStyle = headColor;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = strokeW;
+  ctx.beginPath();
+  ctx.arc(0, -6, 15.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Soft glossy highlight on head
+  if (!isGhost) {
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(-5, -13, 5.5, 3, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rosy cheeks
+  if (!isGhost && outfit.id !== 'ninja') {
+    ctx.fillStyle = 'rgba(255, 107, 107, 0.45)';
+    ctx.beginPath();
+    ctx.arc(p.facing * 2 - 7, -2.5, 2.8, 0, Math.PI * 2);
+    ctx.arc(p.facing * 2 + 7, -2.5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Outfit hats & headgear
+  if (!isGhost) {
+    drawOutfitHat(ctx, outfit, ink, time, p.facing, p.vx);
+  }
+
+  // Expressive Face!
+  const lookX = p.facing * 3 + Math.max(-2, Math.min(2, p.vx * 0.006));
+  const lookY = Math.max(-2, Math.min(2.5, p.vy * 0.004));
+  const ex = lookX;
+  const ey = -7;
+  const expr = p.ragdollTimer > 0
+    ? 'dizzy'
+    : (p.slipTimer > 0 ? 'surprised' : p.expression);
+
+  if (expr === 'dizzy') {
+    // Spinning X eyes
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    [-5.5, 5.5].forEach((ox) => {
+      ctx.beginPath();
+      ctx.moveTo(ex + ox - 3, ey - 3);
+      ctx.lineTo(ex + ox + 3, ey + 3);
+      ctx.moveTo(ex + ox + 3, ey - 3);
+      ctx.lineTo(ex + ox - 3, ey + 3);
+      ctx.stroke();
+    });
+    // Wavy woozy mouth
+    ctx.beginPath();
+    ctx.arc(ex, 0.5, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#be123c';
+    ctx.fill();
+    ctx.stroke();
+  } else if (expr === 'bonk') {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(ex - 8, ey - 3);
+    ctx.lineTo(ex - 3, ey);
+    ctx.lineTo(ex - 8, ey + 3);
+    ctx.moveTo(ex + 8, ey - 3);
+    ctx.lineTo(ex + 3, ey);
+    ctx.lineTo(ex + 8, ey + 3);
+    ctx.stroke();
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath();
+    ctx.ellipse(ex, 1, 5, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Googly eyes
+    const eyeColor = outfit.id === 'ninja' ? '#f8fafc' : '#ffffff';
+    if (p.isBlinking) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ex - 8, ey);
+      ctx.lineTo(ex - 2.5, ey);
+      ctx.moveTo(ex + 2.5, ey);
+      ctx.lineTo(ex + 8, ey);
+      ctx.stroke();
+    } else {
+      const eyeR = expr === 'surprised' ? 5.2 : 4.4;
+      [-5.3, 5.3].forEach((ox) => {
+        ctx.fillStyle = eyeColor;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ex + ox, ey, eyeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(ex + ox + lookX * 0.25, ey + lookY * 0.45, expr === 'surprised' ? 1.8 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Disco star shades over eyes
+    if (outfit.hat === 'shades' && !isGhost) {
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(ex - 11.5, ey - 4.5, 10, 8, 2.5);
+      ctx.roundRect(ex + 1.5, ey - 4.5, 10, 8, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ex - 1.5, ey - 1);
+      ctx.lineTo(ex + 1.5, ey - 1);
+      ctx.stroke();
+    }
+
+    // Mouth
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    if (expr === 'surprised') {
+      ctx.fillStyle = '#be123c';
+      ctx.beginPath();
+      ctx.ellipse(ex, 1, 3.8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (expr === 'win') {
+      ctx.fillStyle = '#be123c';
+      ctx.beginPath();
+      ctx.arc(ex, -0.5, 5.5, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(ex, -2, 5.2, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+  }
+
+  // Astronaut glass bubble helmet drawn on top of face
+  if (outfit.hat === 'helmet' && !isGhost) {
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.28)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -6, 19.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.ellipse(-8, -14, 5, 2.6, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Orbiting dizzy stars when ragdolling!
+  if (p.ragdollTimer > 0 && !isGhost) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 8 + (i * Math.PI * 2) / 3;
+      const sx = Math.cos(a) * 19;
+      const sy = -24 + Math.sin(a) * 6;
+      drawMiniStar(ctx, sx, sy, 5, '#fde047', ink);
+    }
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawOutfitHat(ctx, outfit, ink, time, facing, vx) {
+  ctx.save();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.6;
+
+  if (outfit.hat === 'headband') {
+    ctx.fillStyle = '#ff5d6c';
+    ctx.beginPath();
+    ctx.roundRect(-15, -18, 30, 6.5, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Flapping ribbon tail
+    const flutter = Math.sin(time * 14) * 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-facing * 14, -15);
+    ctx.lineTo(-facing * 24, -12 + flutter);
+    ctx.lineTo(-facing * 20, -18 + flutter * 0.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit.hat === 'hardhat') {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(0, -12, 15, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-19, -15, 38, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(-3, -25, 6, 10);
+  } else if (outfit.hat === 'banana') {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(-16, -12);
+    ctx.quadraticCurveTo(-8, -32, 4, -29);
+    ctx.quadraticCurveTo(10, -24, 15, -13);
+    ctx.quadraticCurveTo(0, -17, -16, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#713f12';
+    ctx.fillRect(1, -33, 4.5, 6);
+  } else if (outfit.hat === 'chef') {
+    const wobble = Math.sin(time * 8) * 2 - vx * 0.01;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-8 + wobble, -26, 8, 0, Math.PI * 2);
+    ctx.arc(0 + wobble * 1.1, -30, 9.5, 0, Math.PI * 2);
+    ctx.arc(8 + wobble, -26, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-12, -23, 24, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+  } else if (outfit.hat === 'crown') {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(-12, -16);
+    ctx.lineTo(-14, -30);
+    ctx.lineTo(-5, -23);
+    ctx.lineTo(0, -33);
+    ctx.lineTo(5, -23);
+    ctx.lineTo(14, -30);
+    ctx.lineTo(12, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, -20, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (outfit.hat === 'ninja') {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.roundRect(-15.5, -16, 31, 6.5, 3);
+    ctx.fill();
+    ctx.stroke();
+    const wave = Math.sin(time * 16) * 4.5;
+    ctx.beginPath();
+    ctx.moveTo(-facing * 14, -13);
+    ctx.lineTo(-facing * 27, -10 + wave);
+    ctx.lineTo(-facing * 24, -16 + wave * 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+export function drawMiniStar(ctx, x, y, r, fill, stroke) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
