@@ -16,11 +16,49 @@ function getTextWidth(ctx, font, text) {
   return w;
 }
 
-// Cached gradients so zero gradient objects are allocated per frame
+// Cached gradients & color blends so zero objects are allocated per frame
 let cachedSkyKey = '';
 let cachedSkyGrad = null;
 let cachedVigKey = '';
 let cachedVigGrad = null;
+let cachedFlashKey = '';
+let cachedFlashGrad = null;
+let cachedArmorFlashGrad = null;
+let cachedHorizonKey = '';
+let cachedHorizonGrad = null;
+const blendCache = new Map();
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function blendHex(hexA, hexB, t) {
+  const key = `${hexA}|${hexB}|${t.toFixed(2)}`;
+  let out = blendCache.get(key);
+  if (out) return out;
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  out = `rgb(${r},${g},${bl})`;
+  if (blendCache.size > 200) blendCache.clear();
+  blendCache.set(key, out);
+  return out;
+}
+
+// Pre-allocated ambient mote pool (18 items, zero per-frame allocations)
+const AMBIENT_MOTES = [];
+for (let i = 0; i < 18; i++) {
+  AMBIENT_MOTES.push({
+    px: (i * 0.6180339887) % 1,
+    py: ((i * 0.381966) + 0.13) % 0.85,
+    speed: 14 + (i % 5) * 6,
+    driftY: (i % 3 === 0 ? 1 : -1) * (6 + (i % 4) * 3),
+    size: 2.2 + (i % 4) * 1.1,
+    phase: i * 1.37,
+  });
+}
 
 export function renderWorld(ctx, w, h, state) {
   const {
@@ -37,8 +75,9 @@ export function renderWorld(ctx, w, h, state) {
     deathFreeze = null,
     assets = null,
     quality = 'high',
+    themeOverride = null,
   } = state;
-  const theme = level.themeObj;
+  const theme = themeOverride || level.themeObj;
   const isLow = quality === 'low';
   const medFx = (quality === 'medium' || quality === 'high') && !!assets;
   const highFx = quality === 'high' && !!assets;
@@ -56,8 +95,8 @@ export function renderWorld(ctx, w, h, state) {
   const maxX = camera.x + halfWorldW;
   const visible = (x, width = 60) => x + width >= minX && x - width <= maxX;
 
-  // 1. Cached daytime/sunset gradient sky
-  const skyKey = `${h}|${theme.name}`;
+  // 1. Cached per-level sky gradient + glowing horizon band
+  const skyKey = `${h}|${theme.skyTop}|${theme.skyMid}|${theme.skyBottom}`;
   if (skyKey !== cachedSkyKey || !cachedSkyGrad) {
     cachedSkyKey = skyKey;
     cachedSkyGrad = ctx.createLinearGradient(0, 0, 0, h);
@@ -68,26 +107,46 @@ export function renderWorld(ctx, w, h, state) {
   ctx.fillStyle = cachedSkyGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Sun with cached bloom sprite
-  const sunX = w * 0.82;
-  const sunY = h * 0.16;
+  if (!isLow && theme.horizonGlow) {
+    const hKey = `${h}|${theme.horizonGlow}`;
+    if (hKey !== cachedHorizonKey || !cachedHorizonGrad) {
+      cachedHorizonKey = hKey;
+      cachedHorizonGrad = ctx.createLinearGradient(0, h * 0.52, 0, h);
+      cachedHorizonGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      cachedHorizonGrad.addColorStop(1, theme.horizonGlow);
+    }
+    ctx.fillStyle = cachedHorizonGrad;
+    ctx.fillRect(0, h * 0.52, w, h * 0.48);
+  }
+
+  // Sun anchored top-left (consistent with top-left light direction!)
+  const sunX = w * 0.14;
+  const sunY = h * 0.17;
   drawSun(ctx, sunX, sunY, theme.sunColor, time, isLow ? null : assets);
 
-  // Dreamy feathered volumetric God Rays (MEDIUM & HIGH)
+  // Dreamy feathered volumetric God Rays anchored at top-left (MEDIUM & HIGH)
   if (medFx && assets.godRaySprite) {
     drawGodRays(ctx, sunX, sunY, w, h, camera.x, time, assets.godRaySprite);
   }
 
-  // 2. Parallax clouds, balloons, ambient birds (HIGH), concrete skyline & hills
-  drawClouds(ctx, w, h, camera.x, time, isLow ? 3 : 5);
-  if (!isLow) drawBalloons(ctx, w, h, camera.x, time);
-  if (highFx) drawAmbientBirds(ctx, w, h, camera.x, time);
-  drawSkyline(ctx, w, h, camera.x * 0.12, theme.hillFar, theme.bldColors, 0.72, medFx ? assets : null);
-  drawHills(ctx, w, h, camera.x * 0.22, theme.hillNear, 0.86, medFx);
+  // 2. Depth-faded parallax layers:
+  //    far hills (0.08×), multi-layer drifting clouds, birds (HIGH/MED),
+  //    mid skyline blended 32–40% toward sky (0.18×), near hills (0.28×)
+  drawClouds(ctx, w, h, camera.x, time, isLow ? 3 : 6, theme);
+  if (!isLow) drawAmbientBirds(ctx, w, h, camera.x, time, highFx ? 5 : 3);
+  if (highFx) drawBalloons(ctx, w, h, camera.x, time);
+  drawFarMountains(ctx, w, h, camera.x * 0.08, theme.hillFar, 0.72);
+  drawSkyline(ctx, w, h, camera.x * 0.18, theme, 0.73, medFx ? assets : null);
+  drawHills(ctx, w, h, camera.x * 0.28, theme.hillNear, theme.hillShade || 'rgba(6,78,59,0.12)', 0.87, medFx);
 
   // Decorative backlit translucent trees perched along the near hillside (MEDIUM & HIGH)
   if (medFx) {
-    drawParallaxTrees(ctx, w, h, camera.x * 0.22, 0.86, time, assets);
+    drawParallaxTrees(ctx, w, h, camera.x * 0.28, 0.87, time, assets);
+  }
+
+  // Subtle ambient dust motes / sunset petals / floating bubbles (HIGH & MED)
+  if (!isLow) {
+    drawAmbientMotes(ctx, w, h, camera.x, time, theme, highFx ? 16 : 9);
   }
 
   // 3. World Space
@@ -116,7 +175,7 @@ export function renderWorld(ctx, w, h, state) {
         if (highFx) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
           ctx.beginPath();
-          ctx.ellipse(tx - 34, p.y + 4, 48, 8, 0, 0, Math.PI * 2);
+          ctx.ellipse(tx + 24, p.y + 4, 48, 8, 0, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.save();
@@ -271,19 +330,24 @@ export function renderWorld(ctx, w, h, state) {
     if (visible(pg.x, 55)) drawPigeon(ctx, pg, time);
   }
 
-  // Cascaded Player Shadow (Cascade 0 sharp contact AO + Cascade 1 angled directional drop!)
+  // Dynamic grounded contact shadow (nearest platform, wall top, or tilting seesaw!)
   drawCascadedPlayerShadow(ctx, player, level, highFx);
 
-  // The Star: Mr./Ms. Wobble with Clearcoat Flake Shader!
+  // The Star: Mr./Ms. Wobble with top-left rim highlight & Clearcoat Flake Shader!
   drawCharacter(ctx, player, outfit, time, { assets: highFx ? assets : null });
 
-  // Particles
+  // Particles (fixed-size pool)
   drawParticles(ctx, particles);
 
   // Comic impact callouts
   drawCallouts(ctx, callouts);
 
   ctx.restore();
+
+  // Occasional subtle foreground beams/silhouettes at 1.15× parallax (HIGH only)
+  if (highFx) {
+    drawForegroundProps(ctx, w, h, camera.x * 1.15, theme);
+  }
 
   // Fast zero-stall desaturation overlay for Dramatic Death Card
   if (deathFreeze && deathFreeze.timer > 0) {
@@ -293,14 +357,29 @@ export function renderWorld(ctx, w, h, state) {
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
     drawDramaticDeathCard(ctx, w, h, deathFreeze);
-  } else if (state.damageFlash > 0.01) {
-    // Crisp red edge flash when taking HP damage so hits are unmistakable!
+  } else if (state.damageFlash > 0.01 || state.armorFlash > 0.01) {
+    // Pre-cached radial edge vignette tint (zero per-frame gradient allocations!)
+    const fKey = `${w}|${h}`;
+    if (fKey !== cachedFlashKey || !cachedFlashGrad || !cachedArmorFlashGrad) {
+      cachedFlashKey = fKey;
+      const rOut = Math.hypot(w, h) * 0.56;
+      cachedFlashGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOut * 0.42, w * 0.5, h * 0.5, rOut);
+      cachedFlashGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+      cachedFlashGrad.addColorStop(1, 'rgba(239, 68, 68, 0.72)');
+      cachedArmorFlashGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, rOut * 0.42, w * 0.5, h * 0.5, rOut);
+      cachedArmorFlashGrad.addColorStop(0, 'rgba(253, 224, 71, 0)');
+      cachedArmorFlashGrad.addColorStop(1, 'rgba(253, 224, 71, 0.65)');
+    }
     ctx.save();
-    ctx.strokeStyle = `rgba(239, 68, 68, ${(state.damageFlash * 0.72).toFixed(3)})`;
-    ctx.lineWidth = 22;
-    ctx.strokeRect(0, 0, w, h);
-    ctx.fillStyle = `rgba(239, 68, 68, ${(state.damageFlash * 0.14).toFixed(3)})`;
-    ctx.fillRect(0, 0, w, h);
+    if (state.damageFlash > 0.01) {
+      ctx.globalAlpha = Math.min(1, state.damageFlash);
+      ctx.fillStyle = cachedFlashGrad;
+      ctx.fillRect(0, 0, w, h);
+    } else if (state.armorFlash > 0.01) {
+      ctx.globalAlpha = Math.min(1, state.armorFlash);
+      ctx.fillStyle = cachedArmorFlashGrad;
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.restore();
   }
 }
@@ -335,46 +414,73 @@ function drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, asset
   ctx.restore();
 }
 
-// 3-Tier Cascaded Player Shadows: Contact AO (Cascade 0) + Angled Sun Cast (Cascade 1)
+// Dynamic contact shadow tracking nearest surface (platforms, wall tops, and tilting seesaws!)
+// Top-left light source -> cast shadow offsets subtly bottom-right.
 function drawCascadedPlayerShadow(ctx, player, level, highFx) {
   const pcx = player.x + player.w * 0.5;
   const footY = player.y + player.h;
 
   let groundY = null;
-  for (const plat of level.platforms) {
-    if (plat.crumbled || plat.type === 'wall') continue;
-    if (pcx >= plat.x - 6 && pcx <= plat.x + plat.w + 6 && plat.y >= footY - 8 && plat.y <= footY + 260) {
-      if (groundY === null || plat.y < groundY) groundY = plat.y;
+  let groundAngle = 0;
+
+  for (let i = 0; i < level.platforms.length; i++) {
+    const plat = level.platforms[i];
+    if (plat.crumbled) continue;
+    if (pcx >= plat.x - 4 && pcx <= plat.x + plat.w + 4 && plat.y >= footY - 10 && plat.y <= footY + 260) {
+      if (groundY === null || plat.y < groundY) {
+        groundY = plat.y;
+        groundAngle = 0;
+      }
+    }
+  }
+  if (level.seesaws) {
+    for (let i = 0; i < level.seesaws.length; i++) {
+      const sw = level.seesaws[i];
+      const hw = sw.w * 0.5;
+      if (pcx < sw.x - hw || pcx > sw.x + hw) continue;
+      const surfaceY = sw.y + Math.tan(sw.angle) * (pcx - sw.x) - sw.h * 0.5;
+      if (surfaceY >= footY - 10 && surfaceY <= footY + 260 && (groundY === null || surfaceY < groundY)) {
+        groundY = surfaceY;
+        groundAngle = sw.angle;
+      }
     }
   }
   if (groundY === null) return;
 
   const height = Math.max(0, groundY - footY);
-  const fade = Math.max(0.18, 1 - height / 260);
+  const fade = Math.max(0.16, 1 - height / 260);
+  const rx = (15 * fade + 4) * player.squashX;
 
+  ctx.save();
+  ctx.translate(pcx + (highFx ? 2 : 0), groundY + 2.5);
+  if (groundAngle !== 0) ctx.rotate(groundAngle);
+
+  // Soft directional cast shadow toward bottom-right (top-left light!)
   if (highFx) {
-    ctx.fillStyle = `rgba(15, 23, 42, ${0.18 * fade})`;
+    ctx.fillStyle = `rgba(15, 23, 42, ${(0.17 * fade).toFixed(3)})`;
     ctx.beginPath();
-    ctx.ellipse(pcx - 16 - height * 0.22, groundY + 4, (24 + height * 0.08) * player.squashX, 6.2, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(12 + height * 0.16, 2.2, (20 + height * 0.06) * fade * player.squashX, 5.4, 0.04, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.fillStyle = `rgba(15, 23, 42, ${0.32 * fade})`;
+  // Tight grounded contact oval for crisp mobile jump-timing readability
+  ctx.fillStyle = `rgba(15, 23, 42, ${(0.34 * fade).toFixed(3)})`;
   ctx.beginPath();
-  ctx.ellipse(pcx, groundY + 2, 16 * player.squashX * fade + 4, 4.8, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, rx, Math.max(2.6, 4.8 * fade + 1.2), 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 }
 
-// Fast pre-baked feathered God Rays sprite
+// Fast pre-baked feathered God Rays sprite anchored at top-left
 function drawGodRays(ctx, sunX, sunY, w, h, camX, time, godRaySprite) {
   ctx.save();
-  const sway = Math.sin(time * 0.45 + camX * 0.0004) * 0.035;
-  ctx.globalAlpha = 0.72 + Math.sin(time * 0.85) * 0.14;
+  const sway = Math.sin(time * 0.42 + camX * 0.0004) * 0.035;
+  ctx.globalAlpha = 0.62 + Math.sin(time * 0.85) * 0.12;
   ctx.translate(sunX, sunY);
   ctx.rotate(sway);
   const scaleW = Math.max(w * 1.15, 980);
   const scaleH = Math.max(h * 1.18, 760);
-  ctx.drawImage(godRaySprite, -scaleW * 0.88, -scaleH * 0.1, scaleW, scaleH);
+  ctx.drawImage(godRaySprite, -scaleW * 0.12, -scaleH * 0.10, scaleW, scaleH);
   ctx.restore();
 }
 
@@ -454,23 +560,41 @@ function drawSun(ctx, x, y, color, time, assets) {
   ctx.restore();
 }
 
-function drawClouds(ctx, w, h, camX, time, count = 5) {
+function drawClouds(ctx, w, h, camX, time, count = 6, theme = null) {
   const span = w + 380;
+  const topCol = theme?.cloudTop || 'rgba(255, 255, 255, 0.95)';
+  const shadeCol = theme?.cloudShade || 'rgba(226, 232, 240, 0.85)';
+
+  // Far thin haze layer (subtle slower drift)
+  for (let i = 0; i < Math.min(3, count); i++) {
+    const rawX = i * 430 - camX * 0.03 + time * (6 + i * 2);
+    const x = ((rawX % span) + span) % span - 190;
+    const y = 44 + (i % 2) * 38;
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.roundRect(x - 62, y, 124, 18, 9);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Near chunky cartoon cloud puffs (top-left highlight, bottom-right soft shade)
   for (let i = 0; i < count; i++) {
     const speed = 10 + (i % 3) * 6;
-    const rawX = i * 310 - camX * (0.05 + (i % 2) * 0.03) + time * speed;
+    const rawX = i * 290 - camX * (0.06 + (i % 2) * 0.03) + time * speed;
     const x = ((rawX % span) + span) % span - 190;
-    const y = 62 + (i % 3) * 58;
-    const sc = 0.78 + (i % 3) * 0.22;
+    const y = 66 + (i % 3) * 52;
+    const sc = 0.72 + (i % 3) * 0.20;
 
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(sc, sc);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.fillStyle = shadeCol;
     ctx.beginPath();
-    ctx.roundRect(-40, 7, 80, 21, 10);
+    ctx.roundRect(-38, 8, 82, 20, 10);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.fillStyle = topCol;
     ctx.beginPath();
     ctx.arc(-28, 6, 22, 0, Math.PI * 2);
     ctx.arc(0, -8, 29, 0, Math.PI * 2);
@@ -481,15 +605,15 @@ function drawClouds(ctx, w, h, camX, time, count = 5) {
   }
 }
 
-// Harmless distant ambient bird flock (HIGH quality only)
-function drawAmbientBirds(ctx, w, h, camX, time) {
-  const span = w + 260;
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+// Soft ambient bird flock (HIGH & MEDIUM)
+function drawAmbientBirds(ctx, w, h, camX, time, count = 4) {
+  const span = w + 280;
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
-  for (let i = 0; i < 4; i++) {
-    const bx = (((i * 220 + time * 32 - camX * 0.08) % span) + span) % span - 130;
-    const by = 88 + (i % 2) * 34 + Math.sin(time * 2.2 + i) * 10;
+  for (let i = 0; i < count; i++) {
+    const bx = (((i * 195 + time * 30 - camX * 0.08) % span) + span) % span - 140;
+    const by = 84 + (i % 3) * 28 + Math.sin(time * 2.1 + i) * 9;
     const flap = Math.sin(time * 9 + i * 1.4) * 5;
     ctx.beginPath();
     ctx.moveTo(bx - 8, by + flap);
@@ -497,6 +621,39 @@ function drawAmbientBirds(ctx, w, h, camX, time) {
     ctx.quadraticCurveTo(bx + 3, by - 4, bx + 8, by + flap);
     ctx.stroke();
   }
+}
+
+// Zero-allocation ambient dust motes, sunset petals, or rising mint bubbles
+function drawAmbientMotes(ctx, w, h, camX, time, theme, count = 12) {
+  const kind = theme?.moteKind || 'dust';
+  ctx.save();
+  ctx.fillStyle = theme?.moteColor || 'rgba(255,255,255,0.55)';
+  const spanW = w + 80;
+  const spanH = h + 60;
+  for (let i = 0; i < count; i++) {
+    const m = AMBIENT_MOTES[i];
+    const x = (((m.px * spanW + time * m.speed - camX * 0.14) % spanW) + spanW) % spanW - 40;
+    const yBase = m.py * spanH + time * m.driftY * (kind === 'bubble' ? -1.4 : 0.7);
+    const y = (((yBase + Math.sin(time * 1.8 + m.phase) * 14) % spanH) + spanH) % spanH - 30;
+    if (kind === 'petal') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(time * 1.8 + m.phase);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, m.size * 1.4, m.size * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (kind === 'bubble') {
+      ctx.beginPath();
+      ctx.arc(x, y, m.size + 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(x, y, m.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawButterfly(ctx, x, y, phase) {
@@ -546,22 +703,31 @@ function drawBalloons(ctx, w, h, camX, time) {
   }
 }
 
-function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio, assets) {
-  const tileW = 148;
-  const startIdx = Math.floor(scrollX / tileW) - 1;
-  const count = Math.ceil(w / tileW) + 3;
-  const baseY = h * baseRatio + 65;
-
+// Far misty mountain / hill range (0.08× parallax)
+function drawFarMountains(ctx, w, h, scrollX, farColor, baseRatio) {
+  const baseY = h * baseRatio + 24;
   ctx.fillStyle = farColor;
   ctx.beginPath();
   ctx.moveTo(0, h);
   for (let x = 0; x <= w + 48; x += 48) {
-    const yy = baseY - 26 + Math.sin((x + scrollX * 0.4) * 0.008) * 28;
+    const yy = baseY - 22 + Math.sin((x + scrollX) * 0.0065) * 38 + Math.cos((x + scrollX) * 0.015) * 16;
     ctx.lineTo(x, yy);
   }
   ctx.lineTo(w, h);
   ctx.closePath();
   ctx.fill();
+}
+
+// Mid skyline blended 32–40% toward sky color (0.18× parallax)
+// Adds construction cranes in Hammer Alley & warm lit windows in Grand Catastrophe!
+function drawSkyline(ctx, w, h, scrollX, theme, baseRatio, assets) {
+  const bldColors = theme.bldColors;
+  const blendT = theme.skylineBlend ?? 0.36;
+  const skyTarget = theme.skyBlendTarget || theme.skyBottom;
+  const tileW = 148;
+  const startIdx = Math.floor(scrollX / tileW) - 1;
+  const count = Math.ceil(w / tileW) + 3;
+  const baseY = h * baseRatio + 65;
 
   for (let i = startIdx; i < startIdx + count; i++) {
     const seed = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
@@ -569,36 +735,68 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio, assets)
     const bw = 68 + seed * 56;
     const bh = 95 + seed2 * 155;
     const bx = i * tileW - scrollX + 12;
-    const lean = (seed - 0.5) * 0.16;
-    const color = bldColors[Math.abs(i) % bldColors.length];
+    const lean = (seed - 0.5) * 0.14;
+    const rawColor = bldColors[Math.abs(i) % bldColors.length];
+    const color = blendHex(rawColor, skyTarget, blendT);
+
+    // Occasional construction crane silhouette in Hammer Alley!
+    if (theme.cranes && Math.abs(i) % 4 === 1) {
+      const cx = bx + bw * 0.5;
+      const topY = baseY + 60 - bh - 92;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.38)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY + 60 - bh);
+      ctx.lineTo(cx, topY);
+      ctx.moveTo(cx - 28, topY + 6);
+      ctx.lineTo(cx + 88, topY - 4);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, topY);
+      ctx.lineTo(cx + 88, topY - 4);
+      ctx.moveTo(cx + 68, topY - 3);
+      ctx.lineTo(cx + 68, topY + 34);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(bx + bw * 0.5, baseY + 60);
     ctx.rotate(lean);
     ctx.fillStyle = color;
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.25)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = theme.litWindows ? 'rgba(15, 23, 42, 0.38)' : 'rgba(30, 41, 59, 0.22)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.roundRect(-bw * 0.5, -bh, bw, bh + 120, [10, 10, 0, 0]);
     ctx.fill();
-    // Photoscanned-style concrete facade grain overlay
     if (assets && assets.patterns.concrete) {
       ctx.save();
       ctx.clip();
+      ctx.globalAlpha = theme.litWindows ? 0.25 : 0.45;
       ctx.fillStyle = assets.patterns.concrete;
       ctx.fillRect(-bw * 0.5, -bh, bw, bh + 120);
-      // Cascade 2 side AO shadow (left side away from upper-right sun)
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.09)';
-      ctx.fillRect(-bw * 0.5, -bh, bw * 0.28, bh + 120);
+      // Right-side shade (consistent top-left light direction!)
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.11)';
+      ctx.fillRect(bw * 0.22, -bh, bw * 0.28, bh + 120);
       ctx.restore();
     }
+    ctx.beginPath();
+    ctx.roundRect(-bw * 0.5, -bh, bw, bh + 120, [10, 10, 0, 0]);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     const cols = bw > 95 ? 3 : 2;
     const rows = Math.min(5, Math.floor((bh - 30) / 28));
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
+        // Dusk skyline: scatter warm lit windows!
+        if (theme.litWindows && ((Math.abs(i * 7 + r * 3 + c * 5) % 3) === 0)) {
+          ctx.fillStyle = 'rgba(30, 22, 50, 0.42)';
+        } else {
+          ctx.fillStyle = theme.windowColor || 'rgba(255, 255, 255, 0.6)';
+        }
         const wx = -bw * 0.5 + 14 + c * ((bw - 28) / cols);
         const wy = -bh + 18 + r * 26;
         ctx.fillRect(wx, wy, 12, 14);
@@ -608,7 +806,7 @@ function drawSkyline(ctx, w, h, scrollX, farColor, bldColors, baseRatio, assets)
   }
 }
 
-function drawHills(ctx, w, h, scrollX, color, ratio, highFx) {
+function drawHills(ctx, w, h, scrollX, color, shadeColor, ratio, medFx) {
   const baseY = h * ratio;
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -621,10 +819,8 @@ function drawHills(ctx, w, h, scrollX, color, ratio, highFx) {
   ctx.closePath();
   ctx.fill();
 
-  // Cascade 2: Soft atmospheric hill shade band
-  if (highFx) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(6, 78, 59, 0.1)';
+  if (medFx) {
+    ctx.fillStyle = shadeColor;
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let x = 0; x <= w + 48; x += 48) {
@@ -634,8 +830,30 @@ function drawHills(ctx, w, h, scrollX, color, ratio, highFx) {
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
   }
+}
+
+// Occasional subtle foreground beams / posts sweeping past bottom edge (1.15× parallax, HIGH only)
+function drawForegroundProps(ctx, w, h, scrollX, theme) {
+  const spacing = 920;
+  const startIdx = Math.floor(scrollX / spacing);
+  const count = Math.ceil(w / spacing) + 2;
+  ctx.save();
+  ctx.globalAlpha = theme.litWindows ? 0.28 : 0.14;
+  ctx.fillStyle = '#0f172a';
+  for (let i = startIdx; i < startIdx + count; i++) {
+    const x = i * spacing - scrollX;
+    if (x < -120 || x > w + 120) continue;
+    // Low angled steel girder silhouette right along bottom edge (never blocks gameplay!)
+    ctx.beginPath();
+    ctx.moveTo(x, h);
+    ctx.lineTo(x + 26, h);
+    ctx.lineTo(x + 48, h - 54);
+    ctx.lineTo(x + 22, h - 54);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawParallaxTrees(ctx, w, h, scrollX, ratio, time, assets) {
@@ -738,7 +956,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     if (assets) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
       ctx.beginPath();
-      ctx.roundRect(x - 10, y + 8, p.w, p.h, 12);
+      ctx.roundRect(x + 10, y + 8, p.w, p.h, 12);
       ctx.fill();
     }
     ctx.fillStyle = '#ff6b6b';
@@ -799,7 +1017,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
 
     if (assets && assets.patterns.soap) {
       ctx.fillStyle = assets.patterns.soap;
-      ctx.fillRect(x, y, p.w, Math.min(p.h, 280));
+      ctx.fillRect(x, y, p.w, p.h);
     }
     // Glossy pearly diagonal sheen bands
     ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
@@ -838,6 +1056,17 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.fill();
       ctx.fillStyle = '#ffffff';
     }
+    // Pre-baked dripping soap foam edge strip along bottom of suds cap
+    if (assets && assets.soapEdgePattern) {
+      ctx.save();
+      ctx.translate(x, y + 20);
+      ctx.fillStyle = assets.soapEdgePattern;
+      ctx.fillRect(4, 0, Math.max(0, p.w - 8), 26);
+      ctx.restore();
+    }
+    // Crisp 2px top-left glossy rim highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.fillRect(x + 8, y + 3, Math.max(8, p.w * 0.65), 2.2);
     // Rising iridescent floating soap bubbles above the bar!
     for (let bx = x + 28; bx < x + p.w - 22; bx += 68) {
       const by = y - 6 - ((time * 24 + bx * 0.7) % 28);
@@ -865,7 +1094,6 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
 
     ctx.save();
     ctx.clip();
-    // Layered arctic depth tint
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(x, y, p.w, 86);
     ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
@@ -875,7 +1103,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
 
     if (assets && assets.patterns.ice) {
       ctx.fillStyle = assets.patterns.ice;
-      ctx.fillRect(x, y, p.w, Math.min(p.h, 280));
+      ctx.fillRect(x, y, p.w, p.h);
     }
     // Crisp angular refraction sheen bands
     ctx.fillStyle = 'rgba(240, 249, 255, 0.3)';
@@ -917,9 +1145,9 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     ctx.fill();
     ctx.stroke();
 
-    // Glossy cyan-white inner highlight strip + twinkling diamond frost glints
+    // Crisp 2px top-left specular strip + twinkling diamond frost glints
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 10, y + 4, Math.max(8, p.w - 20), 5);
+    ctx.fillRect(x + 10, y + 3, Math.max(8, p.w - 20), 4);
     for (let gx = x + 26; gx < x + p.w - 20; gx += 62) {
       const tw = 0.45 + 0.55 * Math.sin(time * 4.5 + gx * 0.08);
       if (tw > 0.65) {
@@ -944,7 +1172,12 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.fillRect(x, y, p.w, p.h);
       ctx.restore();
     }
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, 8);
     ctx.stroke();
+    // 2px top-left rim highlight
+    ctx.fillStyle = 'rgba(255, 245, 210, 0.48)';
+    ctx.fillRect(x + 6, y + 2.5, Math.max(6, p.w - 16), 2.2);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -961,67 +1194,80 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.stroke();
     });
   } else if (p.type === 'moving') {
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#64748b';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, 10);
     ctx.fill();
+    ctx.save();
+    ctx.clip();
     if (assets && assets.patterns.metal) {
-      ctx.save();
-      ctx.clip();
       ctx.fillStyle = assets.patterns.metal;
       ctx.fillRect(x, y, p.w, p.h);
-      ctx.restore();
     }
+    // Cached diagonal hazard stripe band (zero per-frame stripe path loops!)
+    if (assets && assets.patterns.hazard) {
+      ctx.fillStyle = assets.patterns.hazard;
+      ctx.fillRect(x, y + p.h - 11, p.w, 11);
+    } else {
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(x, y + p.h - 10, p.w, 10);
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, 10);
     ctx.stroke();
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(x + 6, y + 4, p.w - 12, 8);
-    ctx.fillStyle = INK;
-    for (let tx = x + 16; tx < x + p.w - 16; tx += 22) {
-      ctx.beginPath();
-      ctx.moveTo(tx, y + p.h - 14);
-      ctx.lineTo(tx + 8, y + p.h - 14);
-      ctx.lineTo(tx + 4, y + p.h - 6);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(255, 250, 220, 0.58)';
+    ctx.fillRect(x + 8, y + 3, Math.max(8, p.w - 16), 2.5);
   } else {
-    // Ground block with photoscanned-style layered earth/pebble/strata texture cleanly clipped inside!
-    ctx.fillStyle = theme.deckSide;
+    // Ground block with layered earth/pebble/roots texture (or darker mud if tagged)
+    const isMud = p.surface === 'mud';
+    ctx.fillStyle = isMud ? '#4E311B' : theme.deckSide;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
 
-    if (assets && assets.patterns.earth) {
+    if (assets && (isMud ? assets.patterns.mud : assets.patterns.earth)) {
       ctx.save();
       ctx.clip();
-      ctx.fillStyle = assets.patterns.earth;
-      ctx.fillRect(x, y + 24, p.w, Math.min(p.h - 24, 280));
-      // Cascade 0 AO lip shadow right underneath overhanging turf cap!
+      ctx.fillStyle = isMud ? assets.patterns.mud : assets.patterns.earth;
+      ctx.fillRect(x, y + 22, p.w, Math.max(0, p.h - 22));
+      // Subtle AO band underneath overhanging cap
       ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.fillRect(x, y + 26, p.w, 12);
+      ctx.fillRect(x, y + 24, p.w, 10);
       ctx.restore();
     }
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.stroke();
 
-    // Grass / deck cap with dense stylized turf texture & sunlit lip
-    ctx.fillStyle = theme.deckTop;
+    // Grass / mud deck cap
+    ctx.fillStyle = isMud ? '#6B4226' : theme.deckTop;
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, 26, [14, 14, 8, 8]);
+    ctx.roundRect(x, y, p.w, 25, [14, 14, 6, 6]);
     ctx.fill();
-    if (assets && assets.patterns.grassCap) {
+    if (assets && (isMud ? assets.patterns.mud : assets.patterns.grassCap)) {
       ctx.save();
       ctx.clip();
-      ctx.fillStyle = assets.patterns.grassCap;
-      ctx.fillRect(x, y, p.w, 26);
+      ctx.fillStyle = isMud ? assets.patterns.mud : assets.patterns.grassCap;
+      ctx.fillRect(x, y, p.w, 25);
       ctx.restore();
     }
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, 25, [14, 14, 6, 6]);
     ctx.stroke();
 
-    // Sunlit specular lip
-    ctx.fillStyle = 'rgba(255,255,255,0.38)';
-    ctx.beginPath();
-    ctx.roundRect(x + 10, y + 4, Math.max(10, p.w - 20), 6, 3);
-    ctx.fill();
+    // Overhanging scalloped grass tufts (single cached repeat-x blit!)
+    if (!isMud && assets && assets.grassEdgePattern && p.w >= 48) {
+      ctx.save();
+      ctx.translate(x + 8, y + 21);
+      ctx.fillStyle = assets.grassEdgePattern;
+      ctx.fillRect(0, 0, Math.max(0, p.w - 16), 20);
+      ctx.restore();
+    }
+
+    // Crisp 2px top-left rim highlight
+    ctx.fillStyle = theme.rimLight || 'rgba(255,255,240,0.58)';
+    ctx.fillRect(x + 10, y + 2.5, Math.max(10, p.w - 20), 2.5);
   }
 
   ctx.restore();
@@ -1030,6 +1276,11 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
 function drawSign(ctx, s, time, assets) {
   ctx.save();
   ctx.translate(s.x, s.y);
+  // Static contact shadow offset bottom-right (top-left light!)
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(5, 2, 16, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.rotate(Math.sin(time * 2.1 + s.x * 0.01) * 0.045);
   ctx.fillStyle = '#92400e';
   ctx.strokeStyle = INK;
@@ -1047,6 +1298,9 @@ function drawSign(ctx, s, time, assets) {
   ctx.roundRect(-tw * 0.5, -96, tw, 30, 8);
   ctx.fill();
   ctx.stroke();
+  // Crisp top-left rim highlight on signboard
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(-tw * 0.5 + 6, -93.5, tw - 12, 2.2);
   ctx.font = font;
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
@@ -1058,12 +1312,10 @@ function drawSign(ctx, s, time, assets) {
 function drawTombstone(ctx, ts, player, highFx) {
   ctx.save();
   ctx.translate(ts.x, ts.y);
-  if (highFx) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
-    ctx.beginPath();
-    ctx.ellipse(-6, 1, 16, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.fillStyle = highFx ? 'rgba(15, 23, 42, 0.24)' : 'rgba(15, 23, 42, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(5, 2, 16, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.rotate(-0.06);
   ctx.fillStyle = '#94a3b8';
   ctx.strokeStyle = INK;
@@ -1160,12 +1412,10 @@ function drawFakeFinish(ctx, ff, assets) {
 function drawAngryCone(ctx, cn, time, highFx) {
   ctx.save();
   ctx.translate(cn.x, cn.y);
-  if (highFx) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-    ctx.beginPath();
-    ctx.ellipse(-8, 2, 22, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.fillStyle = highFx ? 'rgba(15, 23, 42, 0.24)' : 'rgba(15, 23, 42, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(6, 2, 22, 5.2, 0, 0, Math.PI * 2);
+  ctx.fill();
   const tilt = cn.state === 'windup'
     ? Math.sin(time * 42) * 0.22
     : cn.state === 'charge'
@@ -1219,7 +1469,7 @@ function drawShoppingCart(ctx, b, time, highFx) {
   if (highFx) {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(-6, 24, 24, 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(6, 24, 24, 5.5, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.rotate(Math.sin(time * 22) * 0.04);
@@ -1495,7 +1745,7 @@ function drawHammer(ctx, hm, assets, time) {
     const hx = -Math.sin(hm.angle) * hm.length;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.beginPath();
-    ctx.ellipse(hx - 14, hm.length + 52, 34, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(hx + 14, hm.length + 52, 34, 7, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1813,9 +2063,35 @@ function drawFinishGate(ctx, x, y, time, assets) {
 }
 
 function drawParticles(ctx, particles) {
-  for (const pt of particles) {
+  for (let i = 0; i < particles.length; i++) {
+    const pt = particles[i];
+    const alpha = Math.max(0, pt.life / pt.maxLife);
+    if (pt.shape === 'circle' || pt.shape === 'dust') {
+      ctx.globalAlpha = pt.shape === 'dust' ? alpha * 0.72 : alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      const sz = pt.shape === 'dust' ? pt.size * (1.25 - alpha * 0.35) : pt.size;
+      ctx.arc(pt.x, pt.y, sz, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    if (pt.shape === 'bubble') {
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(pt.x - pt.size * 0.3, pt.y - pt.size * 0.3, pt.size * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
     ctx.save();
-    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.globalAlpha = alpha;
     ctx.translate(pt.x, pt.y);
     ctx.rotate(pt.rot || 0);
     if (pt.shape === 'star') {
@@ -1826,18 +2102,14 @@ function drawParticles(ctx, particles) {
     } else if (pt.shape === 'ring') {
       ctx.strokeStyle = pt.color;
       ctx.lineWidth = 4;
-      const r = pt.size * (1.8 - pt.life / pt.maxLife);
+      const r = pt.size * (1.8 - alpha);
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
-    } else {
-      ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, pt.size, 0, Math.PI * 2);
-      ctx.fill();
     }
     ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }
 
 function drawCallouts(ctx, callouts) {
@@ -1935,7 +2207,7 @@ function drawPhysicsProp(ctx, pr, highFx, assets = null) {
   if (highFx && pr.grounded) {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(cx - 5, pr.y + pr.h + 2, pr.w * 0.46, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 5, pr.y + pr.h + 2, pr.w * 0.46, 5, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.translate(cx, cy);

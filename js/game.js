@@ -17,6 +17,7 @@ import { SoundEngine } from './audio.js';
 import { OUTFITS, getOutfitById, isPaidOutfit } from './outfits.js';
 import {
   LEVEL_META,
+  THEME_ORDER,
   buildLevelData,
   createEndlessLevel,
   appendEndlessChunk,
@@ -40,7 +41,8 @@ const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.12;
 const MAX_HP = 100;
 const FIXED_DT = 1 / 60;
-const MAX_PARTICLES = 120;
+const MAX_PARTICLES = 150;
+const QUALITY_PARTICLE_CAP = { low: 30, medium: 80, high: 150 };
 const MAX_CALLOUTS = 16;
 
 const WIN_VERDICTS = [
@@ -210,6 +212,8 @@ const game = {
   time: 0,
   hitstop: 0,
   damageFlash: 0,
+  armorFlash: 0,
+  soapBubbleTimer: 0,
   deathFreeze: { timer: 0, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
   chaosChain: [],
   chaosTimer: 0,
@@ -375,14 +379,18 @@ function clearPools() {
 
 function spawnParticles(x, y, count, opts = {}) {
   const q = getQuality();
+  const cap = QUALITY_PARTICLE_CAP[q] || 80;
   const actualCount = q === 'low' ? Math.max(1, Math.ceil(count * 0.45)) : count;
   const colors = opts.colors || ['#fde047', '#ff5d6c', '#38bdf8', '#4ade80'];
   for (let i = 0; i < actualCount; i++) {
-    let pt = particlePool.pop();
-    if (!pt) {
-      if (!activeParticles.length) break;
-      pt = activeParticles.shift(); // Recycle oldest pooled particle
+    let pt;
+    if (activeParticles.length >= cap) {
+      // Recycle oldest active particle in-place (zero allocation, respects quality cap)
+      pt = activeParticles.shift();
+    } else {
+      pt = particlePool.pop() || activeParticles.shift();
     }
+    if (!pt) break;
     const ang = opts.angle !== undefined
       ? opts.angle + (Math.random() - 0.5) * (opts.spread || 1.4)
       : Math.random() * Math.PI * 2;
@@ -404,7 +412,8 @@ function spawnParticles(x, y, count, opts = {}) {
 }
 
 function spawnRing(x, y, size = 28, color = '#fde047') {
-  let pt = particlePool.pop() || activeParticles.shift();
+  const cap = QUALITY_PARTICLE_CAP[getQuality()] || 80;
+  const pt = activeParticles.length >= cap ? activeParticles.shift() : (particlePool.pop() || activeParticles.shift());
   if (!pt) return;
   pt.x = x; pt.y = y; pt.vx = 0; pt.vy = 0;
   pt.size = size; pt.color = color; pt.life = 0.32; pt.maxLife = 0.32;
@@ -454,6 +463,7 @@ function loadDemoScene() {
   game.respawnPoint = { ...game.level.spawn };
   clearPools();
   game.damageFlash = 0;
+  game.armorFlash = 0;
   game.deathFreeze.timer = 0;
   game.deathFreeze.pendingFailAfter = false;
   game.hp = MAX_HP;
@@ -487,6 +497,8 @@ function startRun(mode, levelIndex = 0) {
   game.distance = 0;
   game.hitstop = 0;
   game.damageFlash = 0;
+  game.armorFlash = 0;
+  lastEndlessKey = '';
   game.deathFreeze.timer = 0;
   game.deathFreeze.pendingFailAfter = false;
   game.chaosChain.length = 0;
@@ -825,7 +837,11 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
     p.ragdollSpin = (knockX >= 0 ? 1 : -1) * 18;
     p.invulnTimer = 1.0;
     triggerSquash(p, 1.35, 0.7);
-    if (!game.demoMode) sound.playPlotArmor();
+    if (!game.demoMode) {
+      sound.playPlotArmor();
+      game.armorFlash = 0.95;
+      game.hitstop = 0.045;
+    }
     spawnRing(p.x + p.w * 0.5, p.y + p.h * 0.5, 42, '#fde047');
     spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 16, {
       colors: ['#fde047', '#fff', '#bae6fd'], shape: 'star', size: 6.5,
@@ -860,6 +876,8 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   haptic(18);
   game.hp = Math.max(0, game.hp - amount);
   game.damageFlash = 1.0;
+  if (reasonKey === 'hammer') game.hitstop = 0.055;
+  else if (reasonKey === 'cone' || reasonKey === 'cart' || reasonKey === 'ball') game.hitstop = 0.042;
   addChaosEvent(chaosLabel, reasonKey === 'hammer' ? 120 : 80);
   spawnCallout(p.x + p.w * 0.5, p.y - 22, calloutText, reasonKey === 'banana' ? '#fde047' : '#ff5d6c', 26);
   spawnCallout(p.x + p.w * 0.5, p.y - 54, `-${amount} HP`, '#ff4d63', 20);
@@ -956,11 +974,33 @@ function stepSimulation(dt) {
   }
 
   if (game.damageFlash > 0) game.damageFlash = Math.max(0, game.damageFlash - dt * 3.2);
+  if (game.armorFlash > 0) game.armorFlash = Math.max(0, game.armorFlash - dt * 3.0);
 
   if (game.hitstop > 0) {
     game.hitstop -= dt;
     game.camera.shake = Math.max(0, game.camera.shake - dt * 28);
     return;
+  }
+
+  // Rising soapy bubbles drifting off nearby SOAP! platforms (fixed pool, MED & HIGH only)
+  const qNow = getQuality();
+  if (qNow !== 'low') {
+    game.soapBubbleTimer -= dt;
+    if (game.soapBubbleTimer <= 0) {
+      game.soapBubbleTimer = qNow === 'high' ? 0.24 : 0.42;
+      const allSoap = activeCurse()?.id === 'soap';
+      for (let i = 0; i < game.level.platforms.length; i++) {
+        const plat = game.level.platforms[i];
+        if (plat.crumbled) continue;
+        if (plat.surface !== 'soap' && !(allSoap && (plat.type === 'solid' || plat.type === 'ice'))) continue;
+        if (plat.x + plat.w < game.camera.x - 560 || plat.x > game.camera.x + 560) continue;
+        spawnParticles(plat.x + 18 + Math.random() * Math.max(10, plat.w - 36), plat.y - 2, 1, {
+          colors: ['#67e8f9', '#f9a8d4'],
+          minSpeed: 8, maxSpeed: 28, lift: 52, size: 3.5, life: 1.15, gravity: -45, shape: 'bubble',
+        });
+        break;
+      }
+    }
   }
 
   if (game.chaosTimer > 0) {
@@ -1506,7 +1546,7 @@ function updatePlayer(dt) {
     if (!game.demoMode) { sound.playJump(p.squeakyTimer > 0); haptic(10); }
     spawnParticles(p.x + p.w * 0.5, p.y + p.h, 6, {
       colors: p.squeakyTimer > 0 ? ['#ff2a5f', '#fde047'] : ['#fff', '#e2e8f0'],
-      minSpeed: 40, maxSpeed: 120, lift: 10, size: 4, life: 0.3,
+      minSpeed: 40, maxSpeed: 120, lift: 10, size: 4.5, life: 0.34, shape: 'dust',
     });
   }
 
@@ -1533,7 +1573,7 @@ function updatePlayer(dt) {
         p.vx = movingFast ? -p.vx * 0.52 : 0;
       }
       if (movingFast && plat.type === 'wall') {
-        if (!game.demoMode) sound.playWallSmack();
+        if (!game.demoMode) { sound.playWallSmack(); game.hitstop = 0.04; }
         spawnCallout(p.x + p.w * 0.5, p.y, 'DHADAAAM!', '#ff5d6c', 26);
         game.camera.shake = Math.min(14, game.camera.shake + 7);
         triggerSquash(p, 0.62, 1.45);
@@ -1573,8 +1613,8 @@ function updatePlayer(dt) {
             const hard = prevVy > 680;
             triggerSquash(p, hard ? 1.4 : 1.24, hard ? 0.68 : 0.8);
             if (!game.demoMode) sound.playLand(hard);
-            spawnParticles(p.x + p.w * 0.5, p.y + p.h, hard ? 8 : 4, {
-              colors: ['#fff', '#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: hard ? 180 : 100, lift: 25, size: 4, life: 0.3,
+            spawnParticles(p.x + p.w * 0.5, p.y + p.h, hard ? 8 : 5, {
+              colors: ['#fff', '#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: hard ? 180 : 105, lift: 22, size: 4.5, life: 0.34, shape: 'dust',
             });
             if (hard) spawnCallout(p.x + p.w * 0.5, p.y - 10, 'SPLAT!', '#fb923c', 22);
           }
@@ -1583,7 +1623,7 @@ function updatePlayer(dt) {
         p.y = plat.y + plat.h;
         p.vy = plat.type === 'wall' ? Math.max(120, -p.vy * 0.38) : 0;
         if (plat.type === 'wall') {
-          if (!game.demoMode) sound.playWallSmack();
+          if (!game.demoMode) { sound.playWallSmack(); game.hitstop = 0.04; }
           spawnCallout(p.x + p.w * 0.5, p.y - 6, 'BONK!', '#ff5d6c', 26);
           triggerSquash(p, 1.38, 0.68);
           p.ragdollTimer = Math.max(p.ragdollTimer, 0.38);
@@ -1601,14 +1641,16 @@ function updatePlayer(dt) {
       if (!game.demoMode) sound.playStep(effectiveIce, p.squeakyTimer > 0);
       if (effectiveIce) {
         spawnParticles(p.x + p.w * 0.5, p.y + p.h, 2, {
-          colors: ['#fff', '#bae6fd'], minSpeed: 20, maxSpeed: 70, lift: 35, size: 3.5, life: 0.32,
+          colors: ['#fff', '#bae6fd'], minSpeed: 20, maxSpeed: 70, lift: 35, size: 3.5, life: 0.32, shape: 'dust',
         });
       }
     }
   }
 
   if (p.ragdollTimer <= 0 && p.slipTimer <= 0) {
-    p.expression = Math.abs(p.vy) > 540 ? 'surprised' : 'happy';
+    p.expression = Math.abs(p.vy) > 540
+      ? 'surprised'
+      : (p.grounded && Math.abs(p.vx) > 95 ? 'run' : 'happy');
   }
 
   if (!game.demoMode && game.hp <= 25 && game.hp > 0) {
@@ -2247,6 +2289,58 @@ function updatePerfStats(rawDt) {
   }
 }
 
+// Pre-allocated scratch theme object for zero-allocation Endless Chaos palette cycling
+const endlessScratchTheme = { ...THEME_ORDER[0] };
+let lastEndlessKey = '';
+function _lerpHex(h1, h2, t) {
+  const n1 = parseInt(h1.slice(1), 16);
+  const n2 = parseInt(h2.slice(1), 16);
+  const r1 = (n1 >> 16) & 255, g1 = (n1 >> 8) & 255, b1 = n1 & 255;
+  const r2 = (n2 >> 16) & 255, g2 = (n2 >> 8) & 255, b2 = n2 & 255;
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const b = Math.round(b1 + (b2 - b1) * t);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+function getEndlessThemeOverride() {
+  if (game.mode !== 'endless' || game.demoMode) return null;
+  const cycle = Math.max(0, game.distance) / 180;
+  const idx = Math.floor(cycle) % THEME_ORDER.length;
+  const nextIdx = (idx + 1) % THEME_ORDER.length;
+  const frac = cycle - Math.floor(cycle);
+  // Hold each palette for 70% of the segment, then smoothly cross-fade over final 30% (quantized to prevent gradient thrash)
+  const rawT = frac > 0.7 ? (frac - 0.7) / 0.3 : 0;
+  const t = Math.round(rawT * 20) / 20;
+  const key = `${idx}|${t}`;
+  if (key === lastEndlessKey) return endlessScratchTheme;
+  lastEndlessKey = key;
+  const a = THEME_ORDER[idx];
+  const b = THEME_ORDER[nextIdx];
+  endlessScratchTheme.id = a.id;
+  endlessScratchTheme.name = a.name;
+  endlessScratchTheme.skyTop = t === 0 ? a.skyTop : _lerpHex(a.skyTop, b.skyTop, t);
+  endlessScratchTheme.skyMid = t === 0 ? a.skyMid : _lerpHex(a.skyMid, b.skyMid, t);
+  endlessScratchTheme.skyBottom = t === 0 ? a.skyBottom : _lerpHex(a.skyBottom, b.skyBottom, t);
+  endlessScratchTheme.sunColor = t === 0 ? a.sunColor : _lerpHex(a.sunColor, b.sunColor, t);
+  endlessScratchTheme.hillFar = t === 0 ? a.hillFar : _lerpHex(a.hillFar, b.hillFar, t);
+  endlessScratchTheme.hillNear = t === 0 ? a.hillNear : _lerpHex(a.hillNear, b.hillNear, t);
+  endlessScratchTheme.deckTop = t === 0 ? a.deckTop : _lerpHex(a.deckTop, b.deckTop, t);
+  endlessScratchTheme.deckSide = t === 0 ? a.deckSide : _lerpHex(a.deckSide, b.deckSide, t);
+  endlessScratchTheme.skyBlendTarget = endlessScratchTheme.skyBottom;
+  endlessScratchTheme.bldColors = a.bldColors;
+  endlessScratchTheme.windowColor = a.windowColor;
+  endlessScratchTheme.litWindows = t > 0.5 ? b.litWindows : a.litWindows;
+  endlessScratchTheme.cranes = t > 0.5 ? b.cranes : a.cranes;
+  endlessScratchTheme.moteColor = a.moteColor;
+  endlessScratchTheme.moteKind = a.moteKind;
+  endlessScratchTheme.cloudTop = a.cloudTop;
+  endlessScratchTheme.cloudShade = a.cloudShade;
+  endlessScratchTheme.horizonGlow = a.horizonGlow;
+  endlessScratchTheme.hillShade = a.hillShade;
+  endlessScratchTheme.rimLight = a.rimLight;
+  return endlessScratchTheme;
+}
+
 function frame(ts) {
   const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
   lastTs = ts;
@@ -2272,6 +2366,8 @@ function frame(ts) {
     cursedModifier: activeCurse(),
     deathFreeze: game.deathFreeze,
     damageFlash: game.damageFlash,
+    armorFlash: game.armorFlash,
+    themeOverride: getEndlessThemeOverride(),
     assets: graphicsAssets,
     quality: getQuality(),
   });

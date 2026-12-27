@@ -44,6 +44,12 @@ export function createCharacterState(x, y) {
     // Power-ups
     squeakyTimer: 0,
     plotArmor: false,
+    // Fixed 3-point trailing headband ribbon (relative to head anchor, zero per-frame alloc)
+    headbandTrail: [
+      { x: -14, y: -15 },
+      { x: -21, y: -14 },
+      { x: -28, y: -12 },
+    ],
   };
 }
 
@@ -104,6 +110,26 @@ export function applySpringWobble(p, dt, time, extraWobble = false) {
   } else {
     p.armWaveL = 0.2 + Math.sin(time * 3.5) * 0.08;
     p.armWaveR = 0.2 + Math.cos(time * 3.5) * 0.08;
+  }
+
+  // Update 3-point trailing headband ribbon in-place (zero allocations)
+  const tr = p.headbandTrail;
+  if (tr && tr.length === 3) {
+    const f = p.facing || 1;
+    tr[0].x = -f * 13;
+    tr[0].y = -15;
+    const windX = -f * (7 + Math.min(10, speed * 0.025));
+    const windY = Math.max(-6, Math.min(6, p.vy * 0.012));
+    const follow = Math.min(1, dt * 14);
+    for (let i = 1; i < 3; i++) {
+      const prev = tr[i - 1];
+      const cur = tr[i];
+      const wave = Math.sin(time * 13 - i * 1.35) * (2.6 + i * 1.2);
+      const tx = prev.x + windX * 0.85;
+      const ty = prev.y + windY * 0.55 + wave;
+      cur.x += (tx - cur.x) * follow;
+      cur.y += (ty - cur.y) * follow;
+    }
   }
 
   // Blinking
@@ -328,12 +354,23 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.fillStyle = opts.assets.patterns.flake;
     ctx.fillRect(-30 - fx, -40, 60, 34);
     ctx.restore();
-    // Crisp sunlit Fresnel rim on upper-right edge
+  }
+  // Clean 1.8px top-left rim highlight so hero pops against busy backgrounds (all qualities)
+  if (!isGhost) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 253, 230, 0.55)';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(255, 253, 232, 0.72)';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(4, -25, 11.5, -1.1, 0.15);
+    if (outfit.id === 'cardboard') {
+      ctx.moveTo(-14, -20);
+      ctx.lineTo(-14, -34);
+      ctx.lineTo(2, -34);
+    } else if (outfit.id === 'trex') {
+      ctx.ellipse(0, -23, 15.8, 12.8, 0, Math.PI * 0.95, Math.PI * 1.55);
+    } else {
+      ctx.arc(-1, -24, 11.2, Math.PI * 0.95, Math.PI * 1.55);
+    }
     ctx.stroke();
     ctx.restore();
   }
@@ -436,10 +473,11 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.beginPath();
     ctx.ellipse(-5, -13, 5.5, 2.9, -0.45, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 252, 220, 0.7)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 252, 224, 0.78)';
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, -6, 13.8, -1.25, -0.15);
+    ctx.arc(0, -6, 13.8, Math.PI * 0.96, Math.PI * 1.56);
     ctx.stroke();
   }
 
@@ -454,7 +492,7 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
 
   // Outfit hats & headgear
   if (!isGhost) {
-    drawOutfitHat(ctx, outfit, ink, time, p.facing, p.vx);
+    drawOutfitHat(ctx, outfit, ink, time, p.facing, p.vx, p.headbandTrail);
   }
 
   // Expressive Hilarious Face!
@@ -467,19 +505,31 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     : (p.slipTimer > 0 ? 'surprised' : p.expression);
 
   if (expr === 'dizzy') {
+    // Crisp cartoon spinning spiral eyes after hammer/cone bonk!
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
+    const spin = time * 10;
     [-5.5, 5.5].forEach((ox) => {
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(ex + ox - 3.2, ey - 3.2);
-      ctx.lineTo(ex + ox + 3.2, ey + 3.2);
-      ctx.moveTo(ex + ox + 3.2, ey - 3.2);
-      ctx.lineTo(ex + ox - 3.2, ey + 3.2);
+      ctx.arc(ex + ox, ey, 5.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      for (let t = 0; t <= 12; t++) {
+        const ang = spin + t * 0.65;
+        const rad = 0.55 + t * 0.30;
+        const sx = ex + ox + Math.cos(ang) * rad;
+        const sy = ey + Math.sin(ang) * rad;
+        if (t === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
       ctx.stroke();
     });
     // Woozy tongue sticking out!
     ctx.fillStyle = '#be123c';
+    ctx.lineWidth = 2.3;
     ctx.beginPath();
     ctx.arc(ex, 0.5, 4.4, 0, Math.PI * 2);
     ctx.fill();
@@ -519,7 +569,7 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.lineTo(ex + 8.5, ey);
       ctx.stroke();
     } else {
-      const radii = expr === 'surprised' ? [6.1, 4.8] : [5.4, 4.2];
+      const radii = expr === 'surprised' ? [6.1, 4.8] : (expr === 'run' ? [5.0, 4.2] : [5.4, 4.2]);
       [-5.5, 5.5].forEach((ox, idx) => {
         const er = radii[idx];
         ctx.fillStyle = eyeColor;
@@ -529,7 +579,6 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
         ctx.arc(ex + ox, ey, er, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Slightly derpy offset pupils!
         const derpX = idx === 0 ? lookX * 0.28 + 0.5 : lookX * 0.22 - 0.5;
         ctx.fillStyle = ink;
         ctx.beginPath();
@@ -546,8 +595,8 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
         ctx.strokeStyle = ink;
         ctx.lineWidth = 2.4;
         ctx.lineCap = 'round';
-        const browLift = expr === 'surprised' ? -3.5 : (Math.abs(p.vx) > 60 ? 0.6 : -0.6);
-        const browTilt = expr === 'surprised' ? -2.2 : (Math.abs(p.vx) > 60 ? 1.8 : 0.4);
+        const browLift = expr === 'surprised' ? -3.5 : (expr === 'run' ? 1.1 : (Math.abs(p.vx) > 60 ? 0.6 : -0.6));
+        const browTilt = expr === 'surprised' ? -2.2 : (expr === 'run' ? 2.5 : (Math.abs(p.vx) > 60 ? 1.8 : 0.4));
         ctx.beginPath();
         ctx.moveTo(ex - 9.2, ey - 6.8 + browLift - browTilt * 0.5);
         ctx.lineTo(ex - 2.6, ey - 6.8 + browLift + browTilt * 0.5);
@@ -576,7 +625,7 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.stroke();
     }
 
-    // Goofy Mouth (screaming O, big grin, or cute buck-toothed smirk!)
+    // Goofy Mouth (screaming O, big grin, determined smirk, or cute buck-toothed smile!)
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
@@ -586,7 +635,6 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.ellipse(ex, 1.5, 4.4, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Tiny shocked tongue
       ctx.fillStyle = '#fb7185';
       ctx.beginPath();
       ctx.arc(ex, 4.5, 2.5, Math.PI, 0);
@@ -600,8 +648,13 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.stroke();
       ctx.fillStyle = '#fff';
       ctx.fillRect(ex - 3.5, -0.5, 7, 2.6);
+    } else if (expr === 'run') {
+      // Determined gritty grin leaning forward
+      ctx.beginPath();
+      ctx.moveTo(ex - 5, 1.6);
+      ctx.quadraticCurveTo(ex + p.facing * 2, 4.4, ex + 5.5, 0.2);
+      ctx.stroke();
     } else {
-      // Derpy smile with ONE cute buck tooth sticking out!
       ctx.beginPath();
       ctx.arc(ex, -2.5, 5.8, 0.15, Math.PI - 0.15);
       ctx.stroke();
@@ -666,25 +719,45 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
   ctx.restore();
 }
 
-function drawOutfitHat(ctx, outfit, ink, time, facing, vx) {
+function drawOutfitHat(ctx, outfit, ink, time, facing, vx, headbandTrail = null) {
   ctx.save();
   ctx.strokeStyle = ink;
   ctx.lineWidth = 2.6;
 
   if (outfit.hat === 'headband') {
+    if (headbandTrail && headbandTrail.length === 3) {
+      const t0 = headbandTrail[0];
+      const t1 = headbandTrail[1];
+      const t2 = headbandTrail[2];
+      ctx.fillStyle = '#ff5d6c';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(t0.x, t0.y - 2.6);
+      ctx.quadraticCurveTo(t1.x, t1.y - 2.8, t2.x, t2.y - 1.2);
+      ctx.lineTo(t2.x - facing * 3, t2.y + 3.2);
+      ctx.quadraticCurveTo(t1.x, t1.y + 2.8, t0.x, t0.y + 2.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const flutter = Math.sin(time * 14) * 3.5;
+      ctx.fillStyle = '#ff5d6c';
+      ctx.beginPath();
+      ctx.moveTo(-facing * 14, -15);
+      ctx.lineTo(-facing * 24, -12 + flutter);
+      ctx.lineTo(-facing * 20, -18 + flutter * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.fillStyle = '#ff5d6c';
     ctx.beginPath();
     ctx.roundRect(-15, -18, 30, 6.5, 3);
     ctx.fill();
     ctx.stroke();
-    const flutter = Math.sin(time * 14) * 3.5;
-    ctx.beginPath();
-    ctx.moveTo(-facing * 14, -15);
-    ctx.lineTo(-facing * 24, -12 + flutter);
-    ctx.lineTo(-facing * 20, -18 + flutter * 0.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // Top-left rim highlight on headband
+    ctx.fillStyle = 'rgba(255, 235, 238, 0.55)';
+    ctx.fillRect(-13, -17, 14, 2);
   } else if (outfit.hat === 'cone') {
     // Striped orange Traffic Cone Head!
     ctx.fillStyle = '#f97316';

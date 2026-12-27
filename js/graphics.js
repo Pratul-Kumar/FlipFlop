@@ -34,26 +34,32 @@ export class GraphicsAssets {
 
   buildAll() {
     this.canvases.earth = this._bakeEarthTexture();
+    this.canvases.mud = this._bakeMudTexture();
     this.canvases.concrete = this._bakeConcreteTexture();
     this.canvases.wood = this._bakeWoodTexture();
     this.canvases.ice = this._bakeIceTexture();
     this.canvases.soap = this._bakeSoapTexture();
     this.canvases.metal = this._bakeMetalTexture();
+    this.canvases.hazard = this._bakeHazardPattern();
     this.canvases.flake = this._bakeClearcoatFlakeTexture();
     this.canvases.grassCap = this._bakeGrassTexture();
+    this.canvases.grassEdge = this._bakeGrassEdgeStrip();
+    this.canvases.soapEdge = this._bakeSoapEdgeStrip();
 
     for (const [k, c] of Object.entries(this.canvases)) {
       this.patterns[k] = this.ctx.createPattern(c, 'repeat');
     }
+    this.grassEdgePattern = this.ctx.createPattern(this.canvases.grassEdge, 'repeat-x');
+    this.soapEdgePattern = this.ctx.createPattern(this.canvases.soapEdge, 'repeat-x');
 
-    // Pre-bake translucent sunlit tree canopies (generous padding prevents glow edge clip)
+    // Pre-bake translucent sunlit tree canopies (consistent top-left light source!)
     this.treeSprites = [
       this._bakeTranslucentTree(178, 206, 101),
       this._bakeTranslucentTree(164, 186, 207),
       this._bakeTranslucentTree(192, 218, 313),
     ];
 
-    // Pre-bake soft sun bloom halo & dreamy feathered god-ray fan
+    // Pre-bake soft sun bloom halo & dreamy feathered god-ray fan (top-left light direction!)
     this.sunGlow = this._bakeSunGlow();
     this.godRaySprite = this._bakeGodRays();
     this.ready = true;
@@ -129,6 +135,147 @@ export class GraphicsAssets {
       g.stroke();
     }
 
+    // Tiny embedded soil roots near upper strata
+    g.strokeStyle = 'rgba(68, 42, 18, 0.24)';
+    g.lineWidth = 1.15;
+    for (let i = 0; i < 6; i++) {
+      let rx = 8 + rand() * (size - 16);
+      let ry = 2 + rand() * 14;
+      g.beginPath();
+      g.moveTo(rx, ry);
+      g.quadraticCurveTo(rx + (rand() - 0.5) * 14, ry + 10, rx + (rand() - 0.5) * 18, ry + 20 + rand() * 12);
+      g.stroke();
+    }
+
+    return c;
+  }
+
+  // Darker textured mud cap / soft clay surface (seamless 128×128 tile)
+  _bakeMudTexture() {
+    const size = 128;
+    const c = makeCanvas(size, size);
+    const g = c.getContext('2d');
+    const rand = mulberry32(4242);
+
+    g.fillStyle = '#5C3A21';
+    g.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 280; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 1 + rand() * 3.2;
+      g.fillStyle = rand() < 0.6 ? 'rgba(35, 18, 8, 0.28)' : 'rgba(130, 88, 52, 0.22)';
+      g.beginPath();
+      g.ellipse(x, y, r, r * 0.65, rand() * 0.5, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Glossy damp mud sheen streaks
+    g.fillStyle = 'rgba(255, 232, 200, 0.12)';
+    for (let i = 0; i < 8; i++) {
+      g.beginPath();
+      g.ellipse(rand() * size, rand() * size, 10 + rand() * 14, 2.2, -0.1, 0, Math.PI * 2);
+      g.fill();
+    }
+    return c;
+  }
+
+  // Seamless diagonal hazard stripe pattern for metal beams & moving platforms
+  _bakeHazardPattern() {
+    const size = 48;
+    const c = makeCanvas(size, size);
+    const g = c.getContext('2d');
+    g.fillStyle = '#F59E0B';
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = '#1E293B';
+    g.beginPath();
+    g.moveTo(-size, 0); g.lineTo(-size + 14, 0); g.lineTo(14, size); g.lineTo(0, size);
+    g.moveTo(0, 0); g.lineTo(14, 0); g.lineTo(size + 14, size); g.lineTo(size, size);
+    g.moveTo(size * 0.5, 0); g.lineTo(size * 0.5 + 14, 0); g.lineTo(size * 1.5 + 14, size); g.lineTo(size * 1.5, size);
+    g.fill();
+    // Wrap stripe cleanly
+    g.beginPath();
+    g.moveTo(size * -0.5, 0); g.lineTo(size * -0.5 + 14, 0); g.lineTo(size * 0.5 + 14, size); g.lineTo(size * 0.5, size);
+    g.fill();
+    return c;
+  }
+
+  // Pre-baked overhanging scalloped grass tuft edge strip (128×20, repeat-x)
+  _bakeGrassEdgeStrip() {
+    const w = 128;
+    const h = 20;
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d');
+    const rand = mulberry32(6161);
+
+    // Subtle dark AO shadow right below scalloped overhanging turf
+    g.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    for (let x = 0; x < w; x += 16) {
+      const r = 7 + (x % 3 === 0 ? 2 : 0);
+      g.beginPath();
+      g.arc(x + 8, 5, r + 1, 0, Math.PI);
+      g.fill();
+    }
+    // Overhanging green grass scallops
+    g.fillStyle = '#22C55E';
+    g.strokeStyle = '#1E293B';
+    g.lineWidth = 2.0;
+    g.beginPath();
+    g.moveTo(0, 0);
+    for (let x = 0; x < w; x += 16) {
+      const depth = 7 + Math.floor(rand() * 7);
+      g.quadraticCurveTo(x + 8, depth + 4, x + 16, 4);
+    }
+    g.lineTo(w, 0);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    // Bright top-left sunlit blade accents
+    g.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+    g.lineWidth = 1.4;
+    for (let x = 6; x < w; x += 22) {
+      g.beginPath();
+      g.moveTo(x, 2);
+      g.lineTo(x + 3, 7);
+      g.stroke();
+    }
+    return c;
+  }
+
+  // Pre-baked dripping soap foam edge strip (128×26, repeat-x)
+  _bakeSoapEdgeStrip() {
+    const w = 128;
+    const h = 26;
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d');
+    const rand = mulberry32(7272);
+
+    // Soft under-drip tint
+    g.fillStyle = 'rgba(15, 118, 110, 0.20)';
+    for (let x = 8; x < w; x += 20) {
+      const len = 8 + rand() * 11;
+      g.beginPath();
+      g.roundRect(x - 4, 2, 10, len, 5);
+      g.fill();
+    }
+    // Pearly white foam drips
+    g.fillStyle = '#FFFFFF';
+    g.strokeStyle = 'rgba(203, 213, 225, 0.72)';
+    g.lineWidth = 1.2;
+    for (let x = 6; x < w; x += 18) {
+      const len = 6 + Math.floor(rand() * 12);
+      const r = 4.5 + rand() * 3;
+      g.beginPath();
+      g.roundRect(x - r * 0.7, 0, r * 1.4, len, r * 0.7);
+      g.fill();
+      g.stroke();
+      // Tiny iridescent pastel rim
+      g.fillStyle = (x % 36 < 18) ? 'rgba(244, 114, 182, 0.26)' : 'rgba(103, 232, 249, 0.28)';
+      g.beginPath();
+      g.arc(x + 1, len - 3, r * 0.38, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#FFFFFF';
+    }
     return c;
   }
 
@@ -207,6 +354,18 @@ export class GraphicsAssets {
       g.ellipse(kx, ky, rx * 0.5, ry * 0.48, 0.1, 0, Math.PI * 2);
       g.stroke();
     });
+
+    // Plank seam nails with tiny top-left highlight
+    for (let py = 0; py < size; py += 32) {
+      [8, size - 10].forEach((nx) => {
+        [py + 7, py + 25].forEach((ny) => {
+          g.fillStyle = 'rgba(30, 18, 10, 0.55)';
+          g.beginPath(); g.arc(nx, ny, 2.0, 0, Math.PI * 2); g.fill();
+          g.fillStyle = 'rgba(255, 240, 210, 0.42)';
+          g.beginPath(); g.arc(nx - 0.6, ny - 0.6, 0.9, 0, Math.PI * 2); g.fill();
+        });
+      });
+    }
 
     return c;
   }
@@ -395,6 +554,17 @@ export class GraphicsAssets {
         g.stroke();
       }
     }
+    // Corner rivets (top-left highlight + bottom-right shade)
+    [6, size - 6].forEach((rx) => {
+      [6, size - 6, size * 0.5].forEach((ry) => {
+        g.fillStyle = 'rgba(15, 23, 42, 0.34)';
+        g.beginPath(); g.arc(rx + 0.7, ry + 0.8, 2.4, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(226, 232, 240, 0.45)';
+        g.beginPath(); g.arc(rx, ry, 2.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        g.beginPath(); g.arc(rx - 0.7, ry - 0.7, 0.8, 0, Math.PI * 2); g.fill();
+      });
+    });
     return c;
   }
 
@@ -485,9 +655,9 @@ export class GraphicsAssets {
     g.closePath();
     g.fill();
     g.stroke();
-    // Sunlit bark rim facing right-up
-    g.fillStyle = 'rgba(253, 230, 138, 0.25)';
-    g.fillRect(cx + 1, h * 0.42, 4, h * 0.52);
+    // Sunlit bark rim facing top-left light
+    g.fillStyle = 'rgba(253, 230, 138, 0.28)';
+    g.fillRect(cx - 5, h * 0.42, 4, h * 0.52);
     g.restore();
 
     // Canopy puffs (built back-to-front: deep AO -> lush mid-green -> warm translucent backlit rim!)
@@ -507,7 +677,7 @@ export class GraphicsAssets {
     g.fillStyle = '#14532d';
     for (const pf of puffs) {
       g.beginPath();
-      g.arc(pf.x, pf.y + 3, pf.r + 2.2, 0, Math.PI * 2);
+      g.arc(pf.x + 1.5, pf.y + 3, pf.r + 2.2, 0, Math.PI * 2);
       g.fill();
     }
 
@@ -519,14 +689,13 @@ export class GraphicsAssets {
       g.fill();
     }
 
-    // Layer 3: Individual leaf tufts with darker underside AO
+    // Layer 3: Individual leaf tufts with darker bottom-right AO
     for (let i = 0; i < 42; i++) {
       const pf = puffs[Math.floor(rand() * puffs.length)];
       const lx = pf.x + (rand() - 0.5) * pf.r * 1.4;
       const ly = pf.y + (rand() - 0.5) * pf.r * 1.3;
-      const sunDot = (lx - cx) * 0.015 + (h * 0.35 - ly) * 0.025; // higher near upper-right sun!
+      const sunDot = (cx - lx) * 0.015 + (h * 0.35 - ly) * 0.025; // higher near top-left sun!
       if (sunDot > 0.25) {
-        // Warm translucent sunlit subsurface-scattering leaf!
         g.fillStyle = rand() < 0.5 ? '#bef264' : '#d9f99d';
       } else if (sunDot > -0.1) {
         g.fillStyle = '#4ade80';
@@ -542,16 +711,16 @@ export class GraphicsAssets {
       g.restore();
     }
 
-    // Layer 4: Outer backlit subsurface glow (upper-right edges catch bright sun!)
+    // Layer 4: Outer sunlit subsurface glow (top-left catches bright sun!)
     g.save();
     g.globalCompositeOperation = 'lighter';
-    const sss = g.createRadialGradient(cx + 28, h * 0.22, 6, cx + 18, h * 0.28, 56);
+    const sss = g.createRadialGradient(cx - 28, h * 0.22, 6, cx - 18, h * 0.28, 56);
     sss.addColorStop(0, 'rgba(250, 240, 120, 0.42)');
     sss.addColorStop(0.55, 'rgba(163, 230, 53, 0.16)');
     sss.addColorStop(1, 'rgba(163, 230, 53, 0)');
     g.fillStyle = sss;
     g.beginPath();
-    g.arc(cx + 12, h * 0.28, 58, 0, Math.PI * 2);
+    g.arc(cx - 12, h * 0.28, 58, 0, Math.PI * 2);
     g.fill();
     g.restore();
 
@@ -573,20 +742,20 @@ export class GraphicsAssets {
     return c;
   }
 
-  // Soft feathered volumetric crepuscular god-ray fan (baked once at 360×360 for instant GPU/CPU blit)
+  // Soft feathered volumetric crepuscular god-ray fan anchored at top-left (baked once at 420×420)
   _bakeGodRays() {
     const size = 420;
     const c = makeCanvas(size, size);
     const g = c.getContext('2d');
-    const ox = size * 0.88;
-    const oy = size * 0.1;
+    const ox = size * 0.12;
+    const oy = size * 0.10;
 
     const shafts = [
-      { angle: 2.04, spread: 0.065, alpha: 0.24 },
-      { angle: 2.26, spread: 0.085, alpha: 0.28 },
-      { angle: 2.50, spread: 0.055, alpha: 0.20 },
-      { angle: 2.74, spread: 0.075, alpha: 0.23 },
-      { angle: 2.94, spread: 0.050, alpha: 0.16 },
+      { angle: 0.20, spread: 0.050, alpha: 0.16 },
+      { angle: 0.40, spread: 0.075, alpha: 0.22 },
+      { angle: 0.64, spread: 0.055, alpha: 0.19 },
+      { angle: 0.88, spread: 0.085, alpha: 0.26 },
+      { angle: 1.10, spread: 0.065, alpha: 0.21 },
     ];
 
     for (const s of shafts) {
