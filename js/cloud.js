@@ -100,13 +100,31 @@ export function mergeSaves(local, remote) {
 
 function friendlyAuthError(err) {
   const code = err?.code || '';
+  const msg = String(err?.message || '');
   if (code === 'auth/popup-closed-by-user') return 'Sign-in popup closed.';
   if (code === 'auth/unauthorized-domain') return 'Add this domain in Firebase Auth → Authorized domains.';
   if (code === 'auth/operation-not-allowed') return 'Enable Google Sign-In in Firebase Console → Authentication.';
   if (code === 'auth/network-request-failed') return 'Network error — check connection.';
   if (code === 'permission-denied') return 'Firestore rules blocked access — deploy firestore.rules.';
+  if (code === 'unavailable' || /offline|has not been used|disabled/i.test(msg)) {
+    return 'Enable Cloud Firestore in Firebase Console first.';
+  }
   if (code === 'not-found' || code === 'failed-precondition') return 'Enable Cloud Firestore in Firebase Console.';
-  return err?.message ? String(err.message).slice(0, 80) : 'Cloud sync unavailable.';
+  return msg ? msg.slice(0, 80) : 'Cloud sync unavailable.';
+}
+
+function sanitizeForCloud(save) {
+  const payload = structuredClone(save);
+  if (payload.ghosts && typeof payload.ghosts === 'object') {
+    for (const [k, arr] of Object.entries(payload.ghosts)) {
+      if (Array.isArray(arr) && arr.length > 1800) {
+        payload.ghosts[k] = arr.slice(0, 1800);
+      } else if (!Array.isArray(arr)) {
+        delete payload.ghosts[k];
+      }
+    }
+  }
+  return payload;
 }
 
 export class CloudSaveService {
@@ -255,7 +273,7 @@ export class CloudSaveService {
       const ref = this.dbApi.doc(this.db, 'users', this.user.uid);
       const snap = await this.dbApi.getDoc(ref);
       const remoteData = snap.exists() ? snap.data()?.save : null;
-      const merged = remoteData ? mergeSaves(localSave, remoteData) : structuredClone(localSave);
+      const merged = sanitizeForCloud(remoteData ? mergeSaves(localSave, remoteData) : localSave);
       await this.dbApi.setDoc(ref, {
         save: merged,
         updatedAt: this.dbApi.serverTimestamp(),
@@ -289,8 +307,7 @@ export class CloudSaveService {
     this._emit();
     try {
       const ref = this.dbApi.doc(this.db, 'users', this.user.uid);
-      // Trim ghosts lightly if payload ever gets large
-      const payload = structuredClone(save);
+      const payload = sanitizeForCloud(save);
       await this.dbApi.setDoc(ref, {
         save: payload,
         updatedAt: this.dbApi.serverTimestamp(),
