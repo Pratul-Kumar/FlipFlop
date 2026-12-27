@@ -167,6 +167,26 @@ export function buildLevelData(levelIndex) {
   return hydrateLevel(fn());
 }
 
+export function applyEasyLevelReduction(level) {
+  if (!level) return level;
+  if (level.hammers.length > 1) {
+    level.hammers = level.hammers.filter((_, i) => i % 2 === 0);
+  }
+  if (level.cones.length > 1) {
+    level.cones = level.cones.filter((_, i) => i % 2 === 0);
+  }
+  if (level.bananas.length > 2) {
+    level.bananas = level.bananas.filter((_, i) => i % 3 !== 1);
+  }
+  if (level.ballSpawners.length > 1) {
+    level.ballSpawners = level.ballSpawners.filter((_, i) => i % 2 === 0);
+  }
+  if (level.props && level.props.length > 2) {
+    level.props = level.props.filter((_, i) => i % 3 !== 2);
+  }
+  return level;
+}
+
 export const LEVEL_META = [
   { id: 0, num: 1, name: 'Wobble Blvd', theme: 'morning', medals: { gold: 27, silver: 38, bronze: 54 } },
   { id: 1, num: 2, name: 'Hammer Alley', theme: 'golden', medals: { gold: 31, silver: 44, bronze: 62 } },
@@ -924,13 +944,17 @@ export function createEndlessLevel() {
   });
 }
 
-export function appendEndlessChunk(level) {
+export function appendEndlessChunk(level, easyMode = false) {
   const x = level.endlessCursorX;
   const Y = level.endlessBaseY;
   const diff = Math.min(1, level.endlessChunkCount / 16);
   const kind = Math.floor(Math.random() * 7);
   const gap = 105 + Math.floor(Math.random() * 48);
   const startX = x + gap;
+  const prevHammers = level.hammers.length;
+  const prevCones = level.cones.length;
+  const prevSpawners = level.ballSpawners.length;
+  const prevBananas = level.bananas.length;
 
   let width = 500;
   const pushPlatform = (p) => level.platforms.push({
@@ -1093,6 +1117,13 @@ export function appendEndlessChunk(level) {
         hitCooldown: 0, grounded: false, smashClouted: false,
       });
     }
+  }
+
+  if (easyMode && (level.endlessChunkCount % 2 === 1)) {
+    level.hammers.length = prevHammers;
+    level.cones.length = prevCones;
+    level.ballSpawners.length = prevSpawners;
+    level.bananas.length = prevBananas;
   }
 
   const cutoff = level.endlessCursorX - 2800;

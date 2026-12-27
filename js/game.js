@@ -680,9 +680,11 @@ function startRun(mode, levelIndex = 0) {
   game.mode = mode;
   game.levelIndex = Math.max(0, Math.min(LEVEL_META.length - 1, levelIndex));
   game.level = mode === 'endless' ? createEndlessLevel() : buildLevelData(game.levelIndex);
+  const easyMode = !isHardMode();
   if (mode === 'endless') {
-    for (let i = 0; i < 4; i++) appendEndlessChunk(game.level);
+    for (let i = 0; i < 4; i++) appendEndlessChunk(game.level, easyMode);
   }
+  if (easyMode) applyEasyLevelReduction(game.level);
   game.player = createCharacterState(game.level.spawn.x, game.level.spawn.y);
   game.respawnPoint = { ...game.level.spawn };
   game.hp = MAX_HP;
@@ -1735,8 +1737,9 @@ function stepSimulation(dt) {
   game.camera.shake = Math.max(0, game.camera.shake - dt * 26);
 
   if (!game.demoMode && game.mode === 'endless') {
+    const easyMode = !isHardMode();
     while (game.level.endlessCursorX < game.player.x + 1900) {
-      appendEndlessChunk(game.level);
+      appendEndlessChunk(game.level, easyMode);
     }
   }
 
