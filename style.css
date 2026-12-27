@@ -532,7 +532,24 @@ body {
 
 .title-footer {
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
+  gap: 6px;
+}
+
+.credit-pill {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: rgba(255, 253, 248, 0.9);
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1.8px solid rgba(23, 32, 51, 0.35);
+  text-align: center;
+  max-width: calc(100vw - 24px);
 }
 
 .auth-credit-line {
@@ -2013,6 +2030,18 @@ kbd {
   color: #451a03;
   border-color: var(--ink);
 }
+.auth-signout-pill {
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.auth-signout-pill:hover {
+  background: #ffe4e6;
+}
 .chip-owner {
   background: linear-gradient(135deg, #fef08a, #f59e0b);
   color: #451a03;
@@ -2068,6 +2097,195 @@ kbd {
 }
 @media (max-width: 440px) {
   .admin-actions-grid { grid-template-columns: 1fr; }
+}
+.admin-span-2 {
+  grid-column: 1 / -1;
+}
+
+/* ==================== MOVIE-ENDING ROLLING CREDITS SCENE ==================== */
+.credits-cinema {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: radial-gradient(circle at 50% 42%, #131a30 0%, #060912 68%, #020308 100%);
+  color: #f8fafc;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.credits-stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.65;
+  background-image:
+    radial-gradient(2px 2px at 14% 18%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 28% 72%, #fde047, transparent),
+    radial-gradient(2px 2px at 42% 31%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 66% 14%, #bae6fd, transparent),
+    radial-gradient(2px 2px at 78% 64%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 88% 28%, #fde047, transparent),
+    radial-gradient(2px 2px at 9% 84%, #bae6fd, transparent),
+    radial-gradient(1.5px 1.5px at 54% 86%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 92% 79%, #ffffff, transparent),
+    radial-gradient(2px 2px at 36% 52%, #fef08a, transparent),
+    radial-gradient(1.5px 1.5px at 72% 42%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 19% 46%, #ffffff, transparent);
+}
+
+.credits-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: min(16vh, 110px);
+  pointer-events: none;
+  z-index: 2;
+}
+.credits-fade-top {
+  top: 0;
+  background: linear-gradient(to bottom, #04060d 0%, rgba(4, 6, 13, 0) 100%);
+}
+.credits-fade-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, #04060d 0%, rgba(4, 6, 13, 0) 100%);
+}
+
+.credits-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+}
+
+.credits-roll {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: min(92vw, 560px);
+  text-align: center;
+  padding: 24px 16px 48px;
+  transform: translate(-50%, 100vh);
+  will-change: transform;
+}
+
+.credits-roll.is-rolling {
+  animation: creditsRoll 18s linear forwards;
+}
+
+@keyframes creditsRoll {
+  0% { transform: translate(-50%, 100dvh); }
+  100% { transform: translate(-50%, calc(-100% - 6dvh)); }
+}
+
+.credits-kicker {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  color: #fbbf24;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+.credits-movie-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 9vw, 4.4rem);
+  line-height: 1.02;
+  letter-spacing: 0.04em;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.credits-t-flip { color: #ffd43b; }
+.credits-t-flop { color: #ff5d73; }
+.credits-t-city { color: #ffffff; }
+
+.credits-tagline {
+  margin: 12px 0 0;
+  font-size: clamp(0.9rem, 2.8vw, 1.08rem);
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.credits-divider {
+  width: min(220px, 55vw);
+  height: 2px;
+  margin: 42px auto;
+  background: linear-gradient(90deg, transparent, #fbbf24, transparent);
+}
+
+.credits-block {
+  margin: 44px 0;
+}
+
+.credits-role {
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 12px;
+}
+
+.credits-name {
+  font-family: var(--font-display);
+  font-size: clamp(1.85rem, 6vw, 2.8rem);
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.32;
+  letter-spacing: 0.02em;
+}
+
+.credits-note {
+  max-width: 400px;
+  margin: 0 auto;
+  font-size: clamp(0.95rem, 3vw, 1.12rem);
+  font-weight: 700;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+
+.credits-end-card {
+  margin: 68px 0 36px;
+}
+
+.credits-the-end {
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 7vw, 3.2rem);
+  letter-spacing: 0.16em;
+  color: #fde047;
+}
+
+.credits-sequel {
+  margin-top: 10px;
+  font-size: clamp(0.95rem, 3vw, 1.15rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.credits-controls {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 4;
+}
+
+.credits-skip-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  min-height: 44px;
+  padding: 8px 16px;
+}
+.credits-skip-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 

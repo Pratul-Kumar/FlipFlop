@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=credit2">
+  <link rel="stylesheet" href="style.css?v=credits2">
 </head>
 <body>
   <div id="game-shell">
@@ -139,6 +139,7 @@
             <span id="title-bank-coins">0</span>
           </div>
           <button class="hud-pill auth-badge-pill" id="btn-title-auth" type="button" title="Account / Guest mode">GUEST</button>
+          <button class="hud-pill auth-signout-pill hidden" id="btn-title-signout" type="button" title="Sign out of Google account">Sign Out</button>
         </div>
         <div class="title-top-actions">
           <button class="icon-btn" id="btn-title-help" type="button" aria-label="How to play" title="Intro & Rules (?)">
@@ -207,6 +208,7 @@
           <span class="hint-sep">•</span>
           <span><kbd>M</kbd> Mute</span>
         </p>
+        <div class="credit-pill">Developed by Pratul using AI | Marketing by Piyush Singh (Agauthar Wale)</div>
       </div>
     </main>
 
@@ -503,6 +505,7 @@
         <div class="share-actions-row">
           <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">SHARE</button>
           <button class="btn btn-secondary btn-sm" id="btn-win-png" type="button">SAVE CARD</button>
+          <button class="btn btn-accent btn-sm hidden" id="btn-win-credits" type="button">🎬 CREDITS</button>
         </div>
 
         <div class="modal-stack-btns">
@@ -575,7 +578,6 @@
 
         <p class="cloud-status-line" id="gate-cloud-status" style="margin-top:10px">New players get a quick playable demo first!</p>
         <p class="auth-gate-note">Guest progress lasts for this session only (resets on refresh). You can sign in anytime from Pause or Modes.</p>
-        <p class="auth-credit-line">Developed by Pratul using AI</p>
       </div>
     </section>
 
@@ -611,6 +613,7 @@
           <button class="btn btn-accent btn-sm" id="btn-admin-unlock-outfits" type="button">Unlock All Outfits</button>
           <button class="btn btn-primary btn-sm" id="btn-admin-unlock-levels" type="button">Unlock All Levels</button>
           <button class="btn btn-ghost btn-sm" id="btn-admin-toggle-perf" type="button">Toggle FPS Overlay</button>
+          <button class="btn btn-secondary btn-sm admin-span-2" id="btn-admin-preview-credits" type="button">🎬 Preview Ending Credits</button>
         </div>
 
         <div class="admin-players-box">
@@ -623,8 +626,60 @@
         </div>
       </div>
     </section>
+
+    <!-- Movie-Ending Rolling Credit Scene (plays after completing Level 5!) -->
+    <section id="screen-credits" class="screen credits-cinema hidden" aria-label="Ending credits">
+      <div class="credits-stars" aria-hidden="true"></div>
+      <div class="credits-fade credits-fade-top" aria-hidden="true"></div>
+      <div class="credits-fade credits-fade-bottom" aria-hidden="true"></div>
+
+      <div class="credits-viewport">
+        <div class="credits-roll" id="credits-roll">
+          <div class="credits-kicker">GRAND FINALE • LEVEL 5 CLEARED</div>
+          <h2 class="credits-movie-title">
+            <span class="credits-t-flip">FLIP</span>
+            <span class="credits-t-flop">FLOP</span>
+            <span class="credits-t-city">CITY</span>
+          </h2>
+          <p class="credits-tagline">Wobble. Fall. Get back up. Become a legend.</p>
+          <div class="credits-divider"></div>
+
+          <div class="credits-block">
+            <div class="credits-role">Developed by</div>
+            <div class="credits-name">Pratul</div>
+          </div>
+
+          <div class="credits-block">
+            <div class="credits-role">Marketing by</div>
+            <div class="credits-name">Piyush</div>
+          </div>
+
+          <div class="credits-block">
+            <div class="credits-role">Testing by</div>
+            <div class="credits-name">Arman</div>
+            <div class="credits-name">Piyush</div>
+            <div class="credits-name">Madhur</div>
+          </div>
+
+          <div class="credits-divider"></div>
+          <div class="credits-block credits-thanks">
+            <div class="credits-role">Special Thanks</div>
+            <div class="credits-note">Everyone who slipped on a banana peel and still made it to the end.</div>
+          </div>
+
+          <div class="credits-end-card">
+            <div class="credits-the-end">THE END</div>
+            <div class="credits-sequel">…until Flip Flop 2.0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="credits-controls">
+        <button class="btn btn-ghost btn-sm credits-skip-btn" id="btn-skip-credits" type="button">Skip Credits →</button>
+      </div>
+    </section>
   </div>
 
-  <script type="module" src="js/game.js?v=admin1"></script>
+  <script type="module" src="js/game.js?v=credits2"></script>
 </body>
 </html>

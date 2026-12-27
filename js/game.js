@@ -28,7 +28,7 @@ import {
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
 import { renderWorld } from './renderer.js?v=meme1';
 import { GraphicsAssets } from './graphics.js';
-import { CloudSaveService, OWNER_EMAIL } from './cloud.js?v=admin1';
+import { CloudSaveService, OWNER_EMAIL } from './cloud.js?v=credits2';
 
 // Physics constants (tuned for comfortable, readable control — not overly fast!)
 const BASE_GRAVITY = 1650;
@@ -149,6 +149,9 @@ const gateCloudStatus = document.getElementById('gate-cloud-status');
 const btnTitleAuth = document.getElementById('btn-title-auth');
 const screenAdmin = document.getElementById('screen-admin');
 const btnOpenAdmin = document.getElementById('btn-open-admin');
+const screenCredits = document.getElementById('screen-credits');
+const creditsRoll = document.getElementById('credits-roll');
+const btnWinCredits = document.getElementById('btn-win-credits');
 const pauseSpeedSlider = document.getElementById('pause-speed-slider');
 const pauseSpeedVal = document.getElementById('pause-speed-val');
 
@@ -695,6 +698,7 @@ function setScreen(name) {
   screenQuests.classList.toggle('hidden', name !== 'quests');
   screenTrophies.classList.toggle('hidden', name !== 'trophies');
   if (screenAdmin) screenAdmin.classList.toggle('hidden', name !== 'admin');
+  if (screenCredits) screenCredits.classList.toggle('hidden', name !== 'credits');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
   demoBanner.classList.toggle('hidden', !game.isDemoRun || name !== 'playing');
@@ -717,6 +721,29 @@ function setScreen(name) {
   } else if (name === 'playing' && !save.musicMuted && sound.unlocked && !document.hidden) {
     sound.startMusic();
   }
+}
+
+let creditsReturnScreen = 'win';
+let creditsTimer = null;
+
+function openCredits(returnTo = 'win') {
+  creditsReturnScreen = returnTo;
+  if (creditsTimer) { clearTimeout(creditsTimer); creditsTimer = null; }
+  if (creditsRoll) {
+    creditsRoll.classList.remove('is-rolling');
+    void creditsRoll.offsetWidth; // restart CSS animation cleanly
+    creditsRoll.classList.add('is-rolling');
+  }
+  setScreen('credits');
+  creditsTimer = setTimeout(() => {
+    if (game.screen === 'credits') closeCredits();
+  }, 18600);
+}
+
+function closeCredits() {
+  if (creditsTimer) { clearTimeout(creditsTimer); creditsTimer = null; }
+  if (creditsRoll) creditsRoll.classList.remove('is-rolling');
+  setScreen(creditsReturnScreen || 'win');
 }
 
 function updateHudVisibility() {
@@ -2285,7 +2312,14 @@ function triggerWin() {
   document.getElementById('win-record-badge').classList.toggle('hidden', !isRecord);
   document.getElementById('btn-win-next').textContent = game.levelIndex < LEVEL_META.length - 1 ? 'NEXT LEVEL' : 'PLAY AGAIN';
 
-  setScreen('win');
+  const beatLevel5 = game.levelIndex === 4 && (game.mode === 'city' || game.mode === 'timetrial');
+  if (btnWinCredits) btnWinCredits.classList.toggle('hidden', !beatLevel5);
+
+  if (beatLevel5) {
+    openCredits('win');
+  } else {
+    setScreen('win');
+  }
 }
 
 function triggerFail() {
@@ -2812,10 +2846,15 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') { toggleSfx(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (game.screen === 'credits') { closeCredits(); return; }
     if (game.screen === 'intro') { dismissIntro(false); return; }
-    if (game.screen === 'quests' || game.screen === 'trophies') { setScreen('title'); return; }
+    if (game.screen === 'quests' || game.screen === 'trophies' || game.screen === 'admin') { setScreen('title'); return; }
     if (game.screen === 'playing') setScreen('paused');
     else if (game.screen === 'paused') setScreen('playing');
+    return;
+  }
+  if (game.screen === 'credits' && (e.code === 'Enter' || e.code === 'Space')) {
+    closeCredits();
     return;
   }
   if (e.code === 'Slash' && e.shiftKey && (game.screen === 'title' || game.screen === 'paused')) {
@@ -3161,6 +3200,11 @@ function updateCloudUI(st) {
     btnOpenAdmin.classList.toggle('hidden', !st.isAdmin);
   }
 
+  const btnTitleSignout = document.getElementById('btn-title-signout');
+  if (btnTitleSignout) {
+    btnTitleSignout.classList.toggle('hidden', !signedIn);
+  }
+
   [
     ['btn-modes-cloud-signin', 'btn-modes-cloud-sync', 'btn-modes-cloud-signout'],
     ['btn-pause-cloud-signin', 'btn-pause-cloud-sync', 'btn-pause-cloud-signout'],
@@ -3177,16 +3221,33 @@ function updateCloudUI(st) {
     if (bOut) bOut.classList.toggle('hidden', !signedIn);
   });
 
-  if (signedIn && game.screen === 'auth') {
-    game.authMode = 'cloud';
-    if (!save.demoDone && save.clearedLevels.length === 0) startDemo();
-    else setScreen('title');
-  }
+  // Note: Wait for onCloudMerge() before leaving the auth screen so returning users
+  // never bounce into the Demo before their Cloud Save finishes loading.
+}
+
+function isReturningPlayer() {
+  return Boolean(
+    cloud.lastPullExisted
+    || save.demoDone
+    || save.introSeen
+    || save.clearedLevels.length > 0
+    || save.coins > 0
+    || save.endlessBest > 0
+    || save.totalBonks > 0
+    || save.totalFalls > 0
+    || save.ownedOutfits.length > 1
+  );
 }
 
 async function onCloudMerge() {
   const merged = await cloud.pullAndMerge(save);
-  if (!merged) return;
+  if (!merged) {
+    if (cloud.user && game.screen === 'auth') {
+      game.authMode = 'cloud';
+      setScreen('title');
+    }
+    return;
+  }
   Object.assign(save, merged);
   ensureDailyQuests(save);
   checkLegendMilestone();
@@ -3202,9 +3263,19 @@ async function onCloudMerge() {
   if (game.screen === 'trophies') renderTrophiesUI();
   if (game.screen === 'auth') {
     game.authMode = 'cloud';
-    if (!save.demoDone && save.clearedLevels.length === 0) startDemo();
-    else setScreen('title');
+    if (isReturningPlayer()) setScreen('title');
+    else startDemo();
   }
+}
+
+async function handleSignOut() {
+  sound.unlock();
+  sound.playClick();
+  await cloud.signOut();
+  game.authMode = 'guest';
+  cloud.lastPullExisted = false;
+  updateCloudUI(cloud.getState());
+  setScreen('auth');
 }
 
 cloud.onChange = updateCloudUI;
@@ -3222,14 +3293,8 @@ cloud.onChange = updateCloudUI;
     onCloudMerge();
   });
 });
-['btn-modes-cloud-signout', 'btn-pause-cloud-signout'].forEach((id) => {
-  document.getElementById(id).addEventListener('click', () => {
-    sound.unlock();
-    sound.playClick();
-    cloud.signOut();
-    game.authMode = 'guest';
-    updateCloudUI(cloud.getState());
-  });
+['btn-modes-cloud-signout', 'btn-pause-cloud-signout', 'btn-title-signout'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('click', handleSignOut);
 });
 
 // Entry Gate: Login or Play as Guest (zero localStorage!)
@@ -3311,6 +3376,23 @@ document.getElementById('btn-admin-toggle-perf')?.addEventListener('click', () =
   perfOverlay.classList.toggle('hidden', !perfOverlayEnabled);
   setAdminNote(`FPS overlay: ${perfOverlayEnabled ? 'ON' : 'OFF'}.`, 'synced');
 });
+document.getElementById('btn-admin-preview-credits')?.addEventListener('click', () => {
+  if (!cloud.isAdmin()) return;
+  sound.unlock();
+  sound.playClick();
+  openCredits('admin');
+});
+document.getElementById('btn-skip-credits')?.addEventListener('click', () => {
+  sound.playClick();
+  closeCredits();
+});
+btnWinCredits?.addEventListener('click', () => {
+  sound.playClick();
+  openCredits('win');
+});
+creditsRoll?.addEventListener('animationend', () => {
+  if (game.screen === 'credits') closeCredits();
+});
 document.getElementById('btn-admin-load-players')?.addEventListener('click', async () => {
   if (!cloud.isAdmin()) return;
   sound.playClick();
@@ -3333,7 +3415,7 @@ document.getElementById('btn-admin-load-players')?.addEventListener('click', asy
     name.textContent = pl.displayName;
     const meta = document.createElement('span');
     meta.className = 'admin-player-meta';
-    meta.textContent = `${pl.coins}c • ${pl.cleared}/5 lv • ${pl.endlessBest}m`;
+    meta.textContent = `${pl.coins}c • ${pl.cleared}/${LEVEL_META.length} lv • ${pl.endlessBest}m`;
     row.append(name, meta);
     adminListEl.appendChild(row);
   }

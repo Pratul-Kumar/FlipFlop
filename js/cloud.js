@@ -201,6 +201,7 @@ export class CloudSaveService {
     this.status = 'idle'; // idle | loading | synced | syncing | error
     this.message = 'Sign in to sync records across devices.';
     this.onChange = null;
+    this.lastPullExisted = false;
   }
 
   _emit() {
@@ -340,6 +341,7 @@ export class CloudSaveService {
       const ref = this.dbApi.doc(this.db, 'users', this.user.uid);
       const snap = await this.dbApi.getDoc(ref);
       const remoteData = snap.exists() ? snap.data()?.save : null;
+      this.lastPullExisted = Boolean(remoteData);
       const merged = sanitizeForCloud(remoteData ? mergeSaves(localSave, remoteData) : localSave);
       await this.dbApi.setDoc(ref, {
         save: merged,
