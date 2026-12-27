@@ -67,6 +67,7 @@
           <span class="coin-dot" aria-hidden="true"></span>
           <span id="hud-coins-text">0</span>
         </div>
+        <button class="hud-pill speed-btn" id="btn-hud-speed" type="button" title="Cycle Player Speed (0.7× / 0.85× / 1.0× / 1.2× / 1.4×)">1.0×</button>
         <button class="hud-pill gfx-btn" id="btn-hud-gfx" type="button" title="Cycle Graphics Quality (LOW / MED / HIGH)">HIGH</button>
         <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
         <button class="icon-btn" id="btn-restart" type="button" aria-label="Restart level" title="Restart (R)">
@@ -77,6 +78,13 @@
         </button>
       </div>
     </header>
+
+    <!-- Playable New-Player Demo Goal Banner -->
+    <div id="demo-banner" class="demo-banner hidden" role="status" aria-live="polite">
+      <span class="demo-step-pill" id="demo-step-pill">DEMO 1/4</span>
+      <span class="demo-goal-text" id="demo-goal-text">Hold ▶ (or D / →) to run right!</span>
+      <button class="mini-tab demo-skip-btn" id="btn-skip-demo" type="button">SKIP DEMO</button>
+    </div>
 
     <!-- Sustained Low-FPS Suggestion Toast -->
     <div id="fps-suggest-toast" class="fps-suggest-toast hidden" role="status" aria-live="polite">
@@ -124,14 +132,18 @@
     <!-- Title Screen Overlay (dock sits high so demo runner, coins & SAFE-ISH sign stay clearly visible!) -->
     <main id="screen-title" class="screen overlay-title">
       <div class="title-top-bar">
-        <div class="hud-pill coin-pill bank-pill">
-          <span class="coin-dot" aria-hidden="true"></span>
-          <span id="title-bank-coins">0</span>
+        <div class="title-left-pills">
+          <div class="hud-pill coin-pill bank-pill">
+            <span class="coin-dot" aria-hidden="true"></span>
+            <span id="title-bank-coins">0</span>
+          </div>
+          <button class="hud-pill auth-badge-pill" id="btn-title-auth" type="button" title="Account / Guest mode">GUEST</button>
         </div>
         <div class="title-top-actions">
           <button class="icon-btn" id="btn-title-help" type="button" aria-label="How to play" title="Intro & Rules (?)">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 3.5"/><circle cx="12" cy="16.5" r="0.8" fill="currentColor"/></svg>
           </button>
+          <button class="hud-pill speed-btn" id="btn-title-speed" type="button" title="Cycle Player Speed">1.0×</button>
           <button class="hud-pill gfx-btn" id="btn-title-gfx" type="button" title="Cycle Graphics Quality">HIGH</button>
           <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music"></button>
           <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound"></button>
@@ -169,6 +181,7 @@
             </button>
 
             <div class="title-sub-actions">
+              <button class="chip chip-badge-wrap" id="btn-title-demo" type="button">Play Demo</button>
               <button class="chip chip-badge-wrap" id="btn-open-quests" type="button">
                 Quests <span class="badge-dot hidden" id="quests-badge-dot"></span>
               </button>
@@ -411,6 +424,21 @@
           <button class="mini-tab audio-pill" id="btn-pause-haptics" type="button">Vibe: ON</button>
         </div>
 
+        <div class="settings-row compact-speed-row" aria-label="Player speed">
+          <div class="speed-label-wrap">
+            <span class="settings-label">Speed</span>
+            <strong class="speed-val-badge" id="pause-speed-val">1.0×</strong>
+          </div>
+          <div class="speed-controls-wrap">
+            <input type="range" id="pause-speed-slider" min="0.6" max="1.5" step="0.05" value="1.0" aria-label="Player speed multiplier">
+            <div class="speed-preset-row">
+              <button class="mini-tab" data-speed-preset="0.7" type="button">Slow</button>
+              <button class="mini-tab" data-speed-preset="1.0" type="button">Normal</button>
+              <button class="mini-tab" data-speed-preset="1.35" type="button">Fast</button>
+            </div>
+          </div>
+        </div>
+
         <div class="settings-row compact-gfx-row" aria-label="Graphics quality">
           <span class="settings-label">Graphics</span>
           <div class="quality-seg">
@@ -434,7 +462,7 @@
             <button class="mini-tab" id="btn-import-save" type="button">Import Save</button>
             <input type="file" id="input-import-save" accept=".json,application/json" hidden>
           </div>
-          <p class="save-backup-note" id="save-backup-status">Auto-saved in this browser. Export to back up.</p>
+          <p class="save-backup-note" id="save-backup-status">Session-only as Guest. Sign in for Cloud Save.</p>
         </div>
       </div>
     </section>
@@ -526,6 +554,37 @@
             <button class="btn btn-accent" id="btn-fail-wardrobe" type="button">OUTFITS</button>
             <button class="btn btn-ghost" id="btn-fail-menu" type="button">MENU</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Entry Gate: Login or Play as Guest (NO localStorage!) -->
+    <section id="screen-auth-gate" class="screen modal-backdrop" aria-label="Welcome to Flip Flop City">
+      <div class="modal-card modal-compact modal-scroll auth-gate-card">
+        <div class="share-stamp auth-stamp">FLIP FLOP CITY</div>
+        <h2>Choose How to Play</h2>
+        <p class="modal-sub">No local storage used — sign in to save your records to the cloud, or jump straight in as a guest.</p>
+
+        <div class="modal-stack-btns auth-gate-btns">
+          <button class="btn btn-primary" id="btn-gate-login" type="button">☁️ LOGIN WITH GOOGLE</button>
+          <button class="btn btn-secondary" id="btn-gate-guest" type="button">🎮 PLAY AS GUEST</button>
+        </div>
+
+        <p class="cloud-status-line" id="gate-cloud-status" style="margin-top:10px">New players get a quick playable demo first!</p>
+        <p class="auth-gate-note">Guest progress lasts for this session only (resets on refresh). You can sign in anytime from Pause or Modes.</p>
+      </div>
+    </section>
+
+    <!-- Demo Complete Celebration Modal -->
+    <section id="screen-demo-done" class="screen modal-backdrop hidden" aria-label="Demo complete">
+      <div class="modal-card modal-compact modal-scroll share-card">
+        <div class="share-stamp">DEMO COMPLETE!</div>
+        <div class="result-medal">🎉</div>
+        <h2>Ready for the City!</h2>
+        <p class="modal-sub verdict-line">You nailed running, jumping &amp; bouncing. LV 1 and LV 2 are tuned chill &amp; fun — tweak <strong>Speed</strong> anytime!</p>
+        <div class="modal-stack-btns">
+          <button class="btn btn-primary" id="btn-demo-go-lv1" type="button">PLAY LV 1</button>
+          <button class="btn btn-ghost" id="btn-demo-go-title" type="button">MAIN MENU</button>
         </div>
       </div>
     </section>

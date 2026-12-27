@@ -12,6 +12,7 @@ import {
   ACHIEVEMENTS,
   formatTime,
   getDailyCursedModifier,
+  clampPlayerSpeed,
 } from './storage.js';
 import { SoundEngine } from './audio.js';
 import { OUTFITS, getOutfitById, isPaidOutfit } from './outfits.js';
@@ -19,6 +20,7 @@ import {
   LEVEL_META,
   THEME_ORDER,
   buildLevelData,
+  buildDemoLevel,
   createEndlessLevel,
   appendEndlessChunk,
   getEndlessTier,
@@ -138,6 +140,15 @@ const achToast = document.getElementById('achievement-toast');
 const achToastEmoji = document.getElementById('ach-toast-emoji');
 const achToastTitle = document.getElementById('ach-toast-title');
 const rotateHint = document.getElementById('rotate-hint');
+const screenAuthGate = document.getElementById('screen-auth-gate');
+const screenDemoDone = document.getElementById('screen-demo-done');
+const demoBanner = document.getElementById('demo-banner');
+const demoStepPill = document.getElementById('demo-step-pill');
+const demoGoalText = document.getElementById('demo-goal-text');
+const gateCloudStatus = document.getElementById('gate-cloud-status');
+const btnTitleAuth = document.getElementById('btn-title-auth');
+const pauseSpeedSlider = document.getElementById('pause-speed-slider');
+const pauseSpeedVal = document.getElementById('pause-speed-val');
 
 // Save, Cloud Save, Audio, Textures & Daily Curse
 const save = loadSave();
@@ -215,6 +226,8 @@ const game = {
   armorFlash: 0,
   soapBubbleTimer: 0,
   playerHasActed: false,
+  authMode: 'pending', // pending | guest | cloud
+  isDemoRun: false,
   deathFreeze: { timer: 0, duration: 1.55, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
   chaosChain: [],
   chaosTimer: 0,
@@ -310,6 +323,43 @@ function cycleQuality() {
   const order = ['high', 'medium', 'low'];
   const next = order[(order.indexOf(getQuality()) + 1) % order.length];
   setQuality(next);
+}
+
+const SPEED_CYCLE = [0.7, 0.85, 1.0, 1.2, 1.4];
+
+function formatSpeed(val) {
+  const s = clampPlayerSpeed(val);
+  return `${s % 1 === 0 ? s.toFixed(1) : String(s).replace(/0$/, '')}×`;
+}
+
+function updateSpeedUI() {
+  const s = clampPlayerSpeed(save.playerSpeed);
+  const label = formatSpeed(s);
+  ['btn-hud-speed', 'btn-title-speed'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = label;
+  });
+  if (pauseSpeedVal) pauseSpeedVal.textContent = label;
+  if (pauseSpeedSlider) pauseSpeedSlider.value = String(s);
+  document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
+    const pv = Number(btn.dataset.speedPreset);
+    btn.classList.toggle('active', Math.abs(pv - s) < 0.04);
+  });
+}
+
+function setPlayerSpeed(val) {
+  save.playerSpeed = clampPlayerSpeed(val);
+  saveLocalAndCloud(save);
+  updateSpeedUI();
+}
+
+function cyclePlayerSpeed() {
+  sound.unlock();
+  sound.playClick();
+  const cur = clampPlayerSpeed(save.playerSpeed);
+  let idx = SPEED_CYCLE.findIndex((v) => v > cur + 0.02);
+  if (idx === -1) idx = 0;
+  setPlayerSpeed(SPEED_CYCLE[idx]);
 }
 
 function isTouchLikely() {
@@ -475,10 +525,109 @@ function loadDemoScene() {
   chaosToast.classList.add('hidden');
 }
 
-function startRun(mode, levelIndex = 0) {
+function getDefaultBackupText() {
+  return cloud.user
+    ? 'Synced to your Cloud Save account.'
+    : 'Session-only as Guest. Sign in for Cloud Save.';
+}
+
+function startDemo() {
   sound.unlock();
   sound.playClick();
   game.demoMode = false;
+  game.isDemoRun = true;
+  game.mode = 'demo';
+  game.levelIndex = 0;
+  game.level = buildDemoLevel();
+  game.player = createCharacterState(game.level.spawn.x, game.level.spawn.y);
+  game.respawnPoint = { ...game.level.spawn };
+  game.hp = MAX_HP;
+  game.runCoins = 0;
+  game.runClout = 0;
+  game.runSlips = 0;
+  game.levelCoinTotal = Math.max(1, game.level.coins.reduce((sum, c) => sum + (c.big ? 5 : 1), 0));
+  game.bonks = 0;
+  game.falls = 0;
+  game.elapsed = 0;
+  game.distance = 0;
+  game.hitstop = 0;
+  game.damageFlash = 0;
+  game.armorFlash = 0;
+  game.playerHasActed = false;
+  game.deathFreeze.timer = 0;
+  game.deathFreeze.pendingFailAfter = false;
+  game.chaosChain.length = 0;
+  game.chaosTimer = 0;
+  game.chaosToastTimer = 0;
+  game.ghostRecording = [];
+  game.ghostRecordTimer = 0;
+  game.ghostPlayback = null;
+  clearPools();
+  game.camera.x = game.player.x + 170;
+  game.camera.y = game.player.y - 45;
+  game.camera.zoom = computeBaseZoom();
+  game.camera.shake = 0;
+  chaosToast.classList.add('hidden');
+  setBackupStatus(getDefaultBackupText());
+  clearInputs();
+  setScreen('playing');
+  updateHudVisibility();
+  updateHud();
+  updateDemoBanner();
+  spawnCallout(game.player.x + 110, game.player.y - 88, 'TRY IT!', '#fde047', 26);
+}
+
+function updateDemoBanner() {
+  if (!demoBanner || !game.isDemoRun || game.screen !== 'playing') return;
+  const px = game.player.x;
+  let step = 'DEMO 1/4';
+  let text = 'Hold ▶ (or D / →) to run right!';
+  if (px >= 900) {
+    step = 'DEMO 4/4';
+    text = 'Bounce on the pad & cross FINISH!';
+  } else if (px >= 560) {
+    step = 'DEMO 3/4';
+    text = 'Grab the shield & keep running right!';
+  } else if (px >= 340) {
+    step = 'DEMO 2/4';
+    text = 'Tap JUMP (or Space / ↑) over the gap!';
+  }
+  demoStepPill.textContent = step;
+  demoGoalText.textContent = text;
+}
+
+function completeDemo() {
+  save.demoDone = true;
+  save.introSeen = true;
+  saveLocalAndCloud(save);
+  sound.playWin();
+  spawnConfettiBurst(game.level.finishX, game.level.finishY - 110, 56);
+  game.isDemoRun = false;
+  setScreen('demoDone');
+}
+
+function skipDemo() {
+  sound.unlock();
+  sound.playClick();
+  save.demoDone = true;
+  save.introSeen = true;
+  saveLocalAndCloud(save);
+  game.isDemoRun = false;
+  game.mode = 'city';
+  loadDemoScene();
+  updateCoinDisplays();
+  setScreen('title');
+}
+
+function startRun(mode, levelIndex = 0) {
+  if (mode === 'demo') {
+    startDemo();
+    return;
+  }
+  sound.unlock();
+  sound.playClick();
+  game.demoMode = false;
+  game.isDemoRun = false;
   game.mode = mode;
   game.levelIndex = Math.max(0, Math.min(LEVEL_META.length - 1, levelIndex));
   game.level = mode === 'endless' ? createEndlessLevel() : buildLevelData(game.levelIndex);
@@ -518,7 +667,7 @@ function startRun(mode, levelIndex = 0) {
   game.camera.shake = 0;
 
   chaosToast.classList.add('hidden');
-  setBackupStatus('Auto-saved in this browser. Export to back up.');
+  setBackupStatus(getDefaultBackupText());
   clearInputs();
   setScreen('playing');
   updateHudVisibility();
@@ -529,6 +678,8 @@ function startRun(mode, levelIndex = 0) {
 
 function setScreen(name) {
   game.screen = name;
+  screenAuthGate.classList.toggle('hidden', name !== 'auth');
+  screenDemoDone.classList.toggle('hidden', name !== 'demoDone');
   screenTitle.classList.toggle('hidden', name !== 'title');
   screenModes.classList.toggle('hidden', name !== 'modes');
   screenWardrobe.classList.toggle('hidden', name !== 'wardrobe');
@@ -540,17 +691,20 @@ function setScreen(name) {
   screenTrophies.classList.toggle('hidden', name !== 'trophies');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
+  demoBanner.classList.toggle('hidden', !game.isDemoRun || name !== 'playing');
   updateRotateHint();
   if (name !== 'playing') {
     chaosToast.classList.add('hidden');
   }
   if (name === 'title' || name === 'modes') {
-    setBackupStatus('Auto-saved in this browser. Export to back up.');
+    setBackupStatus(getDefaultBackupText());
   }
   if (name === 'title') {
     updateProgressBadges();
+    updateSpeedUI();
   }
   if (name === 'paused') {
+    updateSpeedUI();
     sound.stopMusic();
   } else if (name === 'playing' && !save.musicMuted && sound.unlocked && !document.hidden) {
     sound.startMusic();
@@ -560,7 +714,12 @@ function setScreen(name) {
 function updateHudVisibility() {
   const ttTargetsEl = document.getElementById('hud-tt-targets');
   const ttGhostEl = document.getElementById('hud-tt-ghost');
-  if (game.mode === 'city') {
+  if (game.isDemoRun || game.mode === 'demo') {
+    hudModeBadge.textContent = 'DEMO';
+    hudProgressWrap.classList.remove('hidden');
+    hudTimerWrap.classList.add('hidden');
+    hudDistanceWrap.classList.add('hidden');
+  } else if (game.mode === 'city') {
     hudModeBadge.textContent = `LV ${game.level.num}`;
     hudProgressWrap.classList.remove('hidden');
     hudTimerWrap.classList.add('hidden');
@@ -891,13 +1050,16 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   save.totalBonks++;
   progressQuest('bonks_5', 1);
   haptic(18);
-  game.hp = Math.max(0, game.hp - amount);
-  game.damageFlash = 1.0;
+  const scaledAmount = game.isDemoRun
+    ? 0
+    : ((game.mode === 'city' && game.levelIndex <= 1) ? Math.max(8, Math.round(amount * 0.6)) : amount);
+  game.hp = Math.max(0, game.hp - scaledAmount);
+  game.damageFlash = scaledAmount > 0 ? 1.0 : 0.4;
   if (reasonKey === 'hammer') game.hitstop = 0.055;
   else if (reasonKey === 'cone' || reasonKey === 'cart' || reasonKey === 'ball') game.hitstop = 0.042;
   addChaosEvent(chaosLabel, reasonKey === 'hammer' ? 120 : 80);
   spawnCallout(p.x + p.w * 0.5, p.y - 22, calloutText, reasonKey === 'banana' ? '#fde047' : '#ff5d6c', 26);
-  spawnCallout(p.x + p.w * 0.5, p.y - 54, `-${amount} HP`, '#ff4d63', 20);
+  if (scaledAmount > 0) spawnCallout(p.x + p.w * 0.5, p.y - 54, `-${scaledAmount} HP`, '#ff4d63', 20);
   spawnRing(p.x + p.w * 0.5, p.y + p.h * 0.5, 32, '#fff');
   spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 10, { shape: 'star', size: 6 });
 
@@ -905,8 +1067,8 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
     flushChaosChain();
     addTombstone(save, game.level.id, Math.max(40, p.x + p.w * 0.5), game.level.finishY || (p.y + p.h), info.tomb);
     triggerDramaticFreeze(true, null, `${info.cause} (0 HP left)`);
-  } else if (reasonKey === 'hammer') {
-    triggerDramaticFreeze(false, null, `${info.cause} (-${amount} HP)`);
+  } else if (reasonKey === 'hammer' && scaledAmount > 0) {
+    triggerDramaticFreeze(false, null, `${info.cause} (-${scaledAmount} HP)`);
   }
 }
 
@@ -1536,13 +1698,15 @@ function updatePlayer(dt) {
 
   const effectiveIce = p.onIce || p.squeakyTimer > 0 || (curse && curse.id === 'soap');
 
+  const speedMult = game.demoMode ? 1.0 : clampPlayerSpeed(save.playerSpeed);
   const moveDir = (ctrl.right ? 1 : 0) - (ctrl.left ? 1 : 0);
   if (p.ragdollTimer <= 0 && p.slipTimer <= 0) {
     if (moveDir !== 0) {
       p.facing = moveDir;
-      const accel = p.grounded ? (effectiveIce ? ICE_ACCEL : GROUND_ACCEL) : AIR_ACCEL;
-      p.vx += moveDir * accel * dt;
-      const maxSpd = effectiveIce ? RUN_SPEED * 1.28 : RUN_SPEED;
+      const baseAccel = p.grounded ? (effectiveIce ? ICE_ACCEL : GROUND_ACCEL) : AIR_ACCEL;
+      p.vx += moveDir * baseAccel * speedMult * dt;
+      const baseMax = RUN_SPEED * speedMult;
+      const maxSpd = effectiveIce ? baseMax * 1.28 : baseMax;
       if (Math.abs(p.vx) > maxSpd && p.grounded) {
         p.vx += (Math.sign(p.vx) * maxSpd - p.vx) * Math.min(1, dt * 8);
       } else if (Math.abs(p.vx) > maxSpd * 1.05 && !p.grounded) {
@@ -1970,11 +2134,16 @@ function updatePlayer(dt) {
   if (p.y > game.level.killY) {
     if (game.demoMode) {
       game.demoRespawnTimer = 0.01;
+    } else if (game.isDemoRun) {
+      sound.playRespawn();
+      respawnAtCheckpoint();
+      spawnCallout(p.x + p.w * 0.5, p.y - 48, 'SAFE POP! TRY AGAIN', '#4ade80', 20);
     } else {
+      const pitDmg = (game.mode === 'city' && game.levelIndex <= 1) ? 18 : 34;
       sound.playFall();
       game.falls++;
       save.totalFalls++;
-      game.hp = Math.max(0, game.hp - 34);
+      game.hp = Math.max(0, game.hp - pitDmg);
       game.bonks++;
       game.damageFlash = 1.0;
       p.lastFailReason = FAIL_CAUSES.pit.cause;
@@ -1985,16 +2154,21 @@ function updatePlayer(dt) {
         triggerDramaticFreeze(true, null, `${FAIL_CAUSES.pit.cause} (0 HP left)`);
       } else {
         respawnAtCheckpoint();
-        spawnCallout(p.x + p.w * 0.5, p.y - 54, '-34 HP (PIT)', '#ff4d63', 20);
+        spawnCallout(p.x + p.w * 0.5, p.y - 54, `-${pitDmg} HP (PIT)`, '#ff4d63', 20);
       }
     }
   }
 
   if (!game.demoMode && Number.isFinite(game.level.finishX) && pcx >= game.level.finishX) {
-    flushChaosChain();
-    triggerWin();
+    if (game.isDemoRun) {
+      completeDemo();
+    } else {
+      flushChaosChain();
+      triggerWin();
+    }
   }
 
+  if (game.isDemoRun) updateDemoBanner();
   applySpringWobble(p, dt, game.time, outfit.perk === 'extraWobble');
 }
 
@@ -2385,7 +2559,7 @@ function frame(ts) {
     callouts: activeCallouts,
     ghostFrame: game.screen === 'playing' ? getGhostFrame() : null,
     tombstones: getCombinedTombstones(),
-    cursedModifier: save.cursedEnabled ? dailyCurse : null,
+    cursedModifier: (!game.isDemoRun && save.cursedEnabled) ? dailyCurse : null,
     deathFreeze: game.deathFreeze,
     damageFlash: game.damageFlash,
     armorFlash: game.armorFlash,
@@ -2737,6 +2911,7 @@ function handleImportSaveFile(file) {
       sound.setMusicMuted(save.musicMuted);
       updateAudioIcons();
       updateQualityUI();
+      updateSpeedUI();
       updateCursedUI();
       updateCoinDisplays();
       updateProgressBadges();
@@ -2886,7 +3061,7 @@ document.getElementById('btn-pause').addEventListener('click', () => { sound.pla
 document.getElementById('btn-resume').addEventListener('click', () => { sound.playClick(); setScreen('playing'); });
 document.getElementById('btn-restart').addEventListener('click', () => startRun(game.mode, game.levelIndex));
 document.getElementById('btn-pause-restart').addEventListener('click', () => startRun(game.mode, game.levelIndex));
-document.getElementById('btn-pause-menu').addEventListener('click', () => { sound.playClick(); loadDemoScene(); updateCoinDisplays(); setScreen('title'); });
+document.getElementById('btn-pause-menu').addEventListener('click', () => { sound.playClick(); game.isDemoRun = false; loadDemoScene(); updateCoinDisplays(); setScreen('title'); });
 
 document.getElementById('btn-win-copy').addEventListener('click', () => copyShareSummary('btn-win-copy'));
 document.getElementById('btn-win-png').addEventListener('click', downloadShareCardPng);
@@ -2941,6 +3116,16 @@ function updateCloudUI(st) {
     el.textContent = label;
     el.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
   });
+  if (gateCloudStatus) {
+    gateCloudStatus.textContent = signedIn
+      ? `Signed in as ${st.user.name}! Loading game...`
+      : (st.status === 'idle' ? 'New players get a quick playable demo first!' : st.message);
+    gateCloudStatus.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
+  }
+  if (btnTitleAuth) {
+    btnTitleAuth.textContent = signedIn ? st.user.name : 'GUEST';
+    btnTitleAuth.classList.toggle('signed-in', signedIn);
+  }
 
   [
     ['btn-modes-cloud-signin', 'btn-modes-cloud-sync', 'btn-modes-cloud-signout'],
@@ -2957,6 +3142,12 @@ function updateCloudUI(st) {
     }
     if (bOut) bOut.classList.toggle('hidden', !signedIn);
   });
+
+  if (signedIn && game.screen === 'auth') {
+    game.authMode = 'cloud';
+    if (!save.demoDone && save.clearedLevels.length === 0) startDemo();
+    else setScreen('title');
+  }
 }
 
 async function onCloudMerge() {
@@ -2965,16 +3156,21 @@ async function onCloudMerge() {
   Object.assign(save, merged);
   ensureDailyQuests(save);
   checkLegendMilestone();
-  persistSave(save);
   updateCoinDisplays();
   updateAudioIcons();
   updateQualityUI();
+  updateSpeedUI();
   updateCursedUI();
   updateProgressBadges();
   if (game.screen === 'modes') renderModesUI();
   if (game.screen === 'wardrobe') renderWardrobeUI();
   if (game.screen === 'quests') renderQuestsUI();
   if (game.screen === 'trophies') renderTrophiesUI();
+  if (game.screen === 'auth') {
+    game.authMode = 'cloud';
+    if (!save.demoDone && save.clearedLevels.length === 0) startDemo();
+    else setScreen('title');
+  }
 }
 
 cloud.onChange = updateCloudUI;
@@ -2997,20 +3193,71 @@ cloud.onChange = updateCloudUI;
     sound.unlock();
     sound.playClick();
     cloud.signOut();
+    game.authMode = 'guest';
+    updateCloudUI(cloud.getState());
   });
 });
 
-// Boot!
+// Entry Gate: Login or Play as Guest (zero localStorage!)
+document.getElementById('btn-gate-login').addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  cloud.signInWithGoogle(onCloudMerge);
+});
+document.getElementById('btn-gate-guest').addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  game.authMode = 'guest';
+  if (!save.demoDone) startDemo();
+  else setScreen('title');
+});
+if (btnTitleAuth) {
+  btnTitleAuth.addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    setScreen('auth');
+  });
+}
+
+// Interactive New-Player Demo Controls
+document.getElementById('btn-title-demo').addEventListener('click', startDemo);
+document.getElementById('btn-skip-demo').addEventListener('click', skipDemo);
+document.getElementById('btn-demo-go-lv1').addEventListener('click', () => startRun('city', 0));
+document.getElementById('btn-demo-go-title').addEventListener('click', () => {
+  sound.playClick();
+  loadDemoScene();
+  updateCoinDisplays();
+  setScreen('title');
+});
+
+// Player Speed Controls (HUD chip, Title chip, Pause slider & presets)
+document.getElementById('btn-hud-speed').addEventListener('click', cyclePlayerSpeed);
+document.getElementById('btn-title-speed').addEventListener('click', cyclePlayerSpeed);
+if (pauseSpeedSlider) {
+  pauseSpeedSlider.addEventListener('input', (e) => {
+    setPlayerSpeed(Number(e.target.value));
+  });
+}
+document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    setPlayerSpeed(Number(btn.dataset.speedPreset));
+  });
+});
+
+// Boot! (No localStorage — show Login / Play as Guest gate immediately!)
 ensureDailyQuests(save);
 checkLegendMilestone();
 updateAudioIcons();
 updateQualityUI();
+updateSpeedUI();
 updateCursedUI();
 updateCoinDisplays();
 updateProgressBadges();
 updateCloudUI(cloud.getState());
 loadDemoScene();
-setScreen(save.introSeen ? 'title' : 'intro');
+setScreen('auth');
 startMainLoop();
 // Initialize Firebase lazily in the background so frame 1 is never delayed
 setTimeout(() => { cloud.init(onCloudMerge); }, 250);

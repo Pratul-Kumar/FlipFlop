@@ -142,6 +142,8 @@ export function mergeSaves(local, remote) {
     totalClout: maxNum(local.totalClout, remote.totalClout),
     totalPropHits: maxNum(local.totalPropHits, remote.totalPropHits),
     introSeen: Boolean(local.introSeen || remote.introSeen),
+    demoDone: Boolean(local.demoDone || remote.demoDone),
+    playerSpeed: Number.isFinite(Number(local.playerSpeed)) ? Number(local.playerSpeed) : (Number.isFinite(Number(remote.playerSpeed)) ? Number(remote.playerSpeed) : 1.0),
   };
 }
 
@@ -255,7 +257,7 @@ export class CloudSaveService {
       } catch (err) {
         this.ready = false;
         this.status = 'error';
-        this.message = 'Offline or Firebase blocked — local save still works!';
+        this.message = 'Cloud unavailable — Play as Guest (session-only).';
         this.initPromise = null;
         this._emit();
         return false;

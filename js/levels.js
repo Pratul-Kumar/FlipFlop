@@ -317,7 +317,55 @@ export function hydrateLevel(raw) {
   };
 }
 
-// ==================== LEVEL 1: WOBBLE BOULEVARD ====================
+// ==================== NEW PLAYER INTERACTIVE DEMO ====================
+export function buildDemoLevel() {
+  const Y = 460;
+  return hydrateLevel({
+    id: 'demo',
+    num: 'DEMO',
+    name: 'Demo Playground',
+    theme: 'morning',
+    spawn: { x: 100, y: Y - 70 },
+    finishX: 1380,
+    finishY: Y,
+    killY: 900,
+    medals: { gold: 12, silver: 20, bronze: 35 },
+    platforms: [
+      { x: -120, y: Y, w: 600, h: 320, type: 'solid' },
+      // Tiny forgiving jump gap (75px!)
+      { x: 555, y: Y, w: 460, h: 320, type: 'solid' },
+      // Gentle bounce pad plaza -> finish!
+      { x: 1085, y: Y - 30, w: 480, h: 350, type: 'solid' },
+    ],
+    coins: [
+      { x: 310, y: Y - 48 },
+      { x: 375, y: Y - 48 },
+      { x: 518, y: Y - 110, big: true },
+      { x: 740, y: Y - 48 },
+      { x: 1048, y: Y - 140, big: true },
+    ],
+    trampolines: [
+      { x: 920, y: Y - 22, power: 760 },
+    ],
+    powerups: [
+      { x: 640, y: Y - 52, kind: 'armor' },
+    ],
+    checkpoints: [
+      { x: 595, y: Y },
+    ],
+    signs: [
+      { x: 200, y: Y, text: 'HOLD ▶' },
+      { x: 430, y: Y, text: 'JUMP →' },
+      { x: 870, y: Y, text: 'BOING!' },
+      { x: 1210, y: Y - 30, text: 'FINISH →' },
+    ],
+    props: [
+      { x: 270, y: Y - 34, kind: 'crate' },
+    ],
+  });
+}
+
+// ==================== LEVEL 1: WOBBLE BOULEVARD (EASY & FRIENDLY) ====================
 function level1() {
   const Y = 460;
   return {
@@ -327,90 +375,92 @@ function level1() {
     finishY: Y,
     killY: 900,
     platforms: [
-      { x: -120, y: Y, w: 620, h: 320, type: 'solid' },
-      // First small gap + banana + angry traffic cone!
-      { x: 620, y: Y, w: 460, h: 320, type: 'solid' },
-      // Slippery soap patch!
-      { x: 1080, y: Y, w: 360, h: 320, type: 'ice', surface: 'soap' },
-      // Trampoline + Hammer bridge (seamless deck)
-      { x: 1560, y: Y, w: 960, h: 320, type: 'solid' },
+      { x: -120, y: Y, w: 660, h: 320, type: 'solid' },
+      // Very gentle first gap (85px) + wide safe landing
+      { x: 625, y: Y, w: 505, h: 320, type: 'solid' },
+      // Fun soap patch (kept wide & forgiving)
+      { x: 1130, y: Y, w: 340, h: 320, type: 'ice', surface: 'soap' },
+      // Wide trampoline + calm hammer bridge
+      { x: 1555, y: Y, w: 985, h: 320, type: 'solid' },
       // Bonus high cloud ledge after trampoline
-      { x: 1715, y: Y - 205, w: 210, h: 28, type: 'solid' },
-      // Funny wall to bounce into if you jump wildly!
-      { x: 1995, y: Y - 290, w: 54, h: 170, type: 'wall', label: 'OOPS' },
-      // Flickering "Lag Spike" platform!
-      { x: 2630, y: Y - 20, w: 155, h: 32, type: 'lag', moveX: 85, speed: 1.9 },
-      // Rogue shopping cart boulevard!
-      { x: 2990, y: Y, w: 520, h: 320, type: 'solid' },
-      // Crumbling plank
-      { x: 3610, y: Y - 10, w: 120, h: 28, type: 'crumble' },
+      { x: 1715, y: Y - 195, w: 220, h: 28, type: 'solid' },
+      // Funny wall tucked higher so it never blocks easy jumps
+      { x: 2010, y: Y - 320, w: 52, h: 150, type: 'wall', label: 'OOPS' },
+      // Easy stepping platform + gentle moving platform (replaces punishing 470px lag pit!)
+      { x: 2610, y: Y, w: 175, h: 32, type: 'moving', moveX: 50, speed: 1.05 },
+      { x: 2855, y: Y, w: 145, h: 320, type: 'solid' },
+      // Rogue shopping cart boulevard (wide & chill)
+      { x: 3060, y: Y, w: 500, h: 320, type: 'solid' },
+      // Wide sturdy crumbling plank
+      { x: 3630, y: Y, w: 165, h: 28, type: 'crumble' },
       // Fake Finish Plaza + Real Finish 10m further!
-      { x: 3820, y: Y, w: 800, h: 320, type: 'solid' },
+      { x: 3860, y: Y, w: 780, h: 320, type: 'solid' },
     ],
     bananas: [
-      { x: 715, y: Y },     // clear of platform 2 grass lip, right after landing!
-      { x: 1320, y: Y },
-      { x: 2390, y: Y },
-      { x: 4240, y: Y },    // two pixels before the real finish line!
+      { x: 810, y: Y },     // well past landing lip!
+      { x: 1365, y: Y },
+      { x: 2430, y: Y },
     ],
     cones: [
-      { x: 960, y: Y, patrol: 55 },
+      { x: 990, y: Y, patrol: 40 },
     ],
     powerups: [
-      { x: 1815, y: Y - 252, kind: 'armor' },
-      { x: 3120, y: Y - 52, kind: 'squeaky' },
+      { x: 1630, y: Y - 52, kind: 'armor' }, // easy Plot Armor right before hammer!
+      { x: 1815, y: Y - 242, kind: 'armor' },
+      { x: 3150, y: Y - 52, kind: 'squeaky' },
     ],
     trampolines: [
-      { x: 1685, y: Y - 22, power: 920 },
-      { x: 2415, y: Y - 22, power: 780 },
+      { x: 1685, y: Y - 22, power: 860 },
+      { x: 2430, y: Y - 22, power: 740 },
     ],
     hammers: [
-      { x: 2190, y: Y - 220, length: 165, speed: 2.0, maxAngle: 1.15, phase: 0.4 },
-      // Surprise hammer right behind the fake finish!
-      { x: 4145, y: Y - 220, length: 165, speed: 2.4, maxAngle: 1.15, phase: 0.2, color: '#f97316' },
+      { x: 2210, y: Y - 240, length: 148, speed: 1.35, maxAngle: 0.92, phase: 0.4 },
+      // Friendly slow surprise hammer behind fake finish
+      { x: 4165, y: Y - 240, length: 148, speed: 1.55, maxAngle: 0.95, phase: 0.2, color: '#f97316' },
     ],
     bumpers: [
-      { x: 1972, y: Y - 150, r: 28, power: 620 },
+      { x: 1965, y: Y - 190, r: 26, power: 500 },
     ],
     ballSpawners: [
-      { x: 3440, y: Y - 45, vx: -235, r: 28, kind: 'cart', interval: 3.1, initialDelay: 0.4 },
+      { x: 3470, y: Y - 45, vx: -175, r: 26, kind: 'cart', interval: 4.5, initialDelay: 0.8 },
     ],
     checkpoints: [
       { x: 1595, y: Y },
-      { x: 3030, y: Y },
+      { x: 2915, y: Y },
+      { x: 3910, y: Y },
     ],
-    fakeFinish: { x: 3960, y: Y },
+    fakeFinish: { x: 4000, y: Y },
     coins: [
       ...coinRow(280, Y - 50, 4, 42),
-      ...coinArc(475, 608, Y - 68, 82, 4),
-      ...coinRow(1150, Y - 48, 5, 50),
-      ...coinRow(1735, Y - 255, 3, 40),
-      ...coinArc(2095, 2285, Y - 125, 42, 3),
-      ...coinRow(3190, Y - 95, 4, 52, true),
-      ...coinRow(4020, Y - 85, 3, 45),
+      ...coinArc(515, 645, Y - 65, 76, 4),
+      ...coinRow(1180, Y - 48, 5, 50),
+      ...coinRow(1735, Y - 245, 3, 40),
+      ...coinArc(2115, 2305, Y - 120, 40, 3),
+      ...coinRow(3210, Y - 92, 4, 52, true),
+      ...coinRow(4050, Y - 85, 3, 45),
     ],
     botTombstones: [
-      { x: 915, y: Y, text: 'Arre bhai, cone se haar gaya!' },
-      { x: 3995, y: Y, text: 'Fake finish pe bharosa tha...' },
+      { x: 925, y: Y, text: 'Arre bhai, cone se haar gaya!' },
+      { x: 4015, y: Y, text: 'Fake finish pe bharosa tha...' },
     ],
     signs: [
       { x: 240, y: Y, text: 'SAFE-ISH' },
-      { x: 416, y: Y, text: 'JUMP →' },
-      { x: 1110, y: Y, text: 'PHISLO! (SOAP)' },
+      { x: 440, y: Y, text: 'JUMP →' },
+      { x: 1155, y: Y, text: 'PHISLO! (SOAP)' },
       { x: 1805, y: Y, text: 'UCHHLO!' },
-      { x: 2090, y: Y, text: 'BONK ZONE' },
-      { x: 2685, y: Y - 20, text: '999ms PING' },
-      { x: 3105, y: Y, text: 'FREE CARTS' },
+      { x: 2110, y: Y, text: 'BONK ZONE' },
+      { x: 2695, y: Y - 4, text: 'CHILL RIDE' },
+      { x: 3125, y: Y, text: 'FREE CARTS' },
     ],
     props: [
       { x: 345, y: Y - 34, kind: 'crate' },
       { x: 382, y: Y - 34, kind: 'tire' },
-      { x: 830, y: Y - 38, kind: 'barrel' },
-      { x: 1380, y: Y - 36, kind: 'tire' },
+      { x: 865, y: Y - 38, kind: 'barrel' },
+      { x: 1410, y: Y - 36, kind: 'tire' },
       { x: 2075, y: Y - 34, kind: 'crate' },
-      { x: 2295, y: Y - 38, kind: 'barrel' },
-      { x: 3290, y: Y - 34, kind: 'crate' },
-      { x: 4070, y: Y - 36, kind: 'tire' },
+      { x: 2335, y: Y - 38, kind: 'barrel' },
+      { x: 3320, y: Y - 34, kind: 'crate' },
+      { x: 4090, y: Y - 36, kind: 'tire' },
     ],
     seesaws: [
       { x: 1315, y: Y - 118, w: 195, h: 18 },
@@ -418,7 +468,7 @@ function level1() {
   };
 }
 
-// ==================== LEVEL 2: HAMMER ALLEY ====================
+// ==================== LEVEL 2: HAMMER ALLEY (TUNED EASY & FAIR) ====================
 function level2() {
   const Y = 470;
   return {
@@ -428,66 +478,66 @@ function level2() {
     finishY: Y - 30,
     killY: 920,
     platforms: [
-      { x: -120, y: Y, w: 460, h: 320, type: 'solid' },
-      // Hammer gauntlet #1
-      { x: 460, y: Y, w: 720, h: 320, type: 'solid' },
-      // Trampoline into comical bumper wall!
-      { x: 1300, y: Y, w: 320, h: 320, type: 'solid' },
-      { x: 1550, y: Y - 260, w: 58, h: 175, type: 'wall', label: 'NOPE' },
-      { x: 1700, y: Y - 110, w: 310, h: 420, type: 'solid' },
-      // Crumble bridge
-      { x: 2110, y: Y - 110, w: 120, h: 28, type: 'crumble' },
-      { x: 2330, y: Y - 100, w: 120, h: 28, type: 'crumble' },
-      { x: 2550, y: Y - 90, w: 120, h: 28, type: 'crumble' },
-      // Checkpoint & rolling boulder + cart plaza
-      { x: 2770, y: Y - 30, w: 660, h: 360, type: 'solid' },
-      // Vertical elevator
-      { x: 3530, y: Y - 90, w: 135, h: 30, type: 'moving', moveX: 0, moveY: 95, speed: 1.9 },
-      // Final twin hammer run + fake finish
-      { x: 3770, y: Y - 30, w: 1180, h: 360, type: 'solid' },
+      { x: -120, y: Y, w: 500, h: 320, type: 'solid' },
+      // Hammer gauntlet #1 (wide, calm, no sneaky peels right under hammers!)
+      { x: 465, y: Y, w: 775, h: 320, type: 'solid' },
+      // Trampoline smoothly up to next ledge (unfair NOPE wall moved out of the arc!)
+      { x: 1320, y: Y, w: 340, h: 320, type: 'solid' },
+      { x: 1565, y: Y - 340, w: 52, h: 110, type: 'wall', label: 'NOPE' },
+      { x: 1715, y: Y - 90, w: 335, h: 410, type: 'solid' },
+      // Wide forgiving crumble bridge with small 75-85px gaps
+      { x: 2125, y: Y - 85, w: 165, h: 28, type: 'crumble' },
+      { x: 2365, y: Y - 70, w: 165, h: 28, type: 'crumble' },
+      { x: 2605, y: Y - 55, w: 150, h: 28, type: 'crumble' },
+      // Checkpoint & chill rolling boulder plaza
+      { x: 2820, y: Y - 30, w: 630, h: 360, type: 'solid' },
+      // Slower forgiving vertical elevator
+      { x: 3525, y: Y - 65, w: 165, h: 30, type: 'moving', moveX: 0, moveY: 55, speed: 1.15 },
+      // Final twin hammer run (slowed & spaced!) + fake finish
+      { x: 3765, y: Y - 30, w: 1185, h: 360, type: 'solid' },
     ],
     hammers: [
-      { x: 640, y: Y - 215, length: 168, speed: 2.35, maxAngle: 1.18, phase: 0 },
-      { x: 930, y: Y - 215, length: 168, speed: 2.65, maxAngle: 1.2, phase: 1.7 },
-      { x: 3910, y: Y - 245, length: 165, speed: 2.7, maxAngle: 1.2, phase: 0.3 },
-      { x: 4100, y: Y - 245, length: 165, speed: 2.9, maxAngle: 1.15, phase: 2.1, color: '#f97316' },
-      { x: 4520, y: Y - 245, length: 165, speed: 3.1, maxAngle: 1.18, phase: 0.6, color: '#ef4444' },
+      { x: 650, y: Y - 240, length: 148, speed: 1.35, maxAngle: 0.92, phase: 0 },
+      { x: 955, y: Y - 240, length: 148, speed: 1.5, maxAngle: 0.92, phase: 1.8 },
+      { x: 3945, y: Y - 265, length: 145, speed: 1.55, maxAngle: 0.9, phase: 0.3 },
+      { x: 4175, y: Y - 265, length: 145, speed: 1.65, maxAngle: 0.9, phase: 2.0, color: '#f97316' },
+      { x: 4530, y: Y - 265, length: 145, speed: 1.75, maxAngle: 0.92, phase: 0.6, color: '#ef4444' },
     ],
     cones: [
-      { x: 1100, y: Y, patrol: 45 },
-      { x: 3180, y: Y - 30, patrol: 65 },
+      { x: 1135, y: Y, patrol: 40 },
+      { x: 3200, y: Y - 30, patrol: 45 },
     ],
     powerups: [
-      { x: 1850, y: Y - 165, kind: 'armor' },
-      { x: 2880, y: Y - 85, kind: 'squeaky' },
+      { x: 525, y: Y - 52, kind: 'armor' },  // bubble before hammer #1!
+      { x: 1850, y: Y - 145, kind: 'armor' },
+      { x: 2905, y: Y - 85, kind: 'squeaky' },
+      { x: 3825, y: Y - 85, kind: 'armor' }, // bubble before final hammers!
     ],
     trampolines: [
-      { x: 1365, y: Y - 22, power: 980 },
+      { x: 1385, y: Y - 22, power: 860 },
     ],
     bumpers: [
-      { x: 1532, y: Y - 180, r: 30, power: 720 },
-      { x: 1660, y: Y - 220, r: 28, power: 680 },
+      { x: 1555, y: Y - 225, r: 26, power: 480 },
     ],
     bananas: [
-      { x: 515, y: Y },
-      { x: 785, y: Y },
-      { x: 1790, y: Y - 110 },
-      { x: 4605, y: Y - 30 },
+      { x: 1860, y: Y - 90 },
+      { x: 4395, y: Y - 30 },
     ],
     ballSpawners: [
-      { x: 3360, y: Y - 75, vx: -275, r: 29, kind: 'boulder', interval: 2.5, initialDelay: 0.2 },
+      { x: 3390, y: Y - 75, vx: -185, r: 27, kind: 'boulder', interval: 4.2, initialDelay: 0.9 },
     ],
     checkpoints: [
-      { x: 1750, y: Y - 110 },
-      { x: 2810, y: Y - 30 },
+      { x: 1765, y: Y - 90 },
+      { x: 2865, y: Y - 30 },
+      { x: 3805, y: Y - 30 },
     ],
     fakeFinish: { x: 4320, y: Y - 30 },
     coins: [
-      ...coinArc(330, 480, Y - 50, 75, 4),
+      ...coinArc(350, 490, Y - 50, 72, 4),
       ...coinRow(560, Y - 120, 4, 120),
-      ...coinRow(1400, Y - 255, 3, 46, true),
-      ...coinRow(2135, Y - 165, 2, 50),
-      ...coinRow(2355, Y - 155, 2, 50),
+      ...coinRow(1400, Y - 235, 3, 46, true),
+      ...coinRow(2165, Y - 145, 2, 50),
+      ...coinRow(2405, Y - 130, 2, 50),
       ...coinRow(2575, Y - 145, 2, 50, true),
       ...coinRow(2960, Y - 115, 5, 56),
       ...coinRow(3845, Y - 150, 4, 62, true),

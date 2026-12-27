@@ -1,6 +1,10 @@
-const STORAGE_KEY = 'flip_flop_city_save_v1';
-
 const VALID_QUALITIES = new Set(['low', 'medium', 'high']);
+
+export function clampPlayerSpeed(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 1.0;
+  return Math.max(0.6, Math.min(1.5, Math.round(n * 20) / 20));
+}
 
 export function detectDefaultQuality() {
   try {
@@ -40,49 +44,18 @@ const DEFAULT_SAVE = {
   musicMuted: false,
   hapticsEnabled: true,
   introSeen: false,
+  demoDone: false,     // whether new-player interactive demo has been completed or skipped
+  playerSpeed: 1.0,    // 0.6x .. 1.5x user-controlled run speed multiplier
   quality: null,       // null => auto-detect on first load
 };
 
+// No localStorage: starts fresh in memory; signed-in players load/sync via Firebase Cloud Save.
 export function loadSave() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const autoQ = detectDefaultQuality();
-    if (!raw) return { ...structuredClone(DEFAULT_SAVE), quality: autoQ };
-    const parsed = JSON.parse(raw);
-    // Migrate legacy 'perf' => 'low'
-    let q = parsed.quality;
-    if (q === 'perf') q = 'low';
-    if (!VALID_QUALITIES.has(q)) q = autoQ;
-    return {
-      ...structuredClone(DEFAULT_SAVE),
-      ...parsed,
-      quality: q,
-      ownedOutfits: Array.isArray(parsed.ownedOutfits) && parsed.ownedOutfits.length
-        ? Array.from(new Set(['classic', ...parsed.ownedOutfits]))
-        : ['classic'],
-      clearedLevels: Array.isArray(parsed.clearedLevels) ? parsed.clearedLevels : [],
-      bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
-      levelStars: parsed.levelStars && typeof parsed.levelStars === 'object' ? parsed.levelStars : {},
-      levelCityStars: parsed.levelCityStars && typeof parsed.levelCityStars === 'object' ? parsed.levelCityStars : {},
-      levelBestCoins: parsed.levelBestCoins && typeof parsed.levelBestCoins === 'object' ? parsed.levelBestCoins : {},
-      ghosts: parsed.ghosts && typeof parsed.ghosts === 'object' ? parsed.ghosts : {},
-      tombstones: parsed.tombstones && typeof parsed.tombstones === 'object' ? parsed.tombstones : {},
-      achievements: Array.isArray(parsed.achievements) ? Array.from(new Set(parsed.achievements.filter((id) => typeof id === 'string'))) : [],
-      dailyQuests: parsed.dailyQuests && typeof parsed.dailyQuests === 'object' ? parsed.dailyQuests : null,
-      hapticsEnabled: parsed.hapticsEnabled !== undefined ? Boolean(parsed.hapticsEnabled) : true,
-      cursedEnabled: parsed.cursedEnabled !== undefined ? Boolean(parsed.cursedEnabled) : true,
-    };
-  } catch {
-    return { ...structuredClone(DEFAULT_SAVE), quality: detectDefaultQuality() };
-  }
+  return { ...structuredClone(DEFAULT_SAVE), quality: detectDefaultQuality() };
 }
 
-export function persistSave(save) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
-  } catch {
-    // Ignore quota / private browsing errors
-  }
+export function persistSave() {
+  // Intentional no-op: localStorage removed. Guest mode is session-only; Cloud Login persists to Firestore.
 }
 
 export function exportSavePayload(save) {
@@ -143,6 +116,8 @@ export function sanitizeImportedSave(rawJson) {
     musicMuted: Boolean(src.musicMuted),
     hapticsEnabled: src.hapticsEnabled !== undefined ? Boolean(src.hapticsEnabled) : true,
     introSeen: Boolean(src.introSeen),
+    demoDone: Boolean(src.demoDone),
+    playerSpeed: clampPlayerSpeed(src.playerSpeed),
     quality: q,
   };
 }
