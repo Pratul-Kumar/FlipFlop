@@ -488,29 +488,47 @@ function drawDramaticDeathCard(ctx, w, h, df) {
   const vigKey = `${w}|${h}`;
   if (vigKey !== cachedVigKey || !cachedVigGrad) {
     cachedVigKey = vigKey;
-    cachedVigGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.14, w * 0.5, h * 0.5, w * 0.65);
+    cachedVigGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.12, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
     cachedVigGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    cachedVigGrad.addColorStop(1, 'rgba(0,0,0,0.72)');
+    cachedVigGrad.addColorStop(1, 'rgba(0,0,0,0.74)');
   }
   ctx.fillStyle = cachedVigGrad;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.save();
-  ctx.translate(w * 0.5, h * 0.72);
-  ctx.rotate(-0.045);
-  const scale = Math.min(1.12, 0.85 + (0.6 - df.timer) * 0.85);
-  ctx.scale(scale, scale);
+  const isPortraitNarrow = w < 560 && h > w;
+  const centerY = isPortraitNarrow ? Math.min(h * 0.60, h - 245) : h * 0.66;
+  const duration = df.duration || 1.55;
+  const elapsed = Math.max(0, duration - df.timer);
+  const popScale = Math.min(1, 0.84 + elapsed * 1.1);
+  const maxBannerW = Math.max(220, w - 32);
 
-  const fontSize = Math.max(26, Math.min(50, w * 0.062));
-  const font = `700 ${fontSize}px Fredoka, system-ui, sans-serif`;
-  const textW = getTextWidth(ctx, font, df.caption);
-  const padX = 32;
+  // Measure & auto-fit caption font so tilted banner always fits cleanly inside phone viewport
+  let fontSize = Math.max(20, Math.min(48, w * 0.068));
+  let padX = Math.max(18, Math.min(32, w * 0.055));
+  let font = `700 ${fontSize}px Fredoka, system-ui, sans-serif`;
+  let textW = getTextWidth(ctx, font, df.caption);
+  while (textW + padX * 2 > maxBannerW && fontSize > 16) {
+    fontSize -= 2;
+    padX = Math.max(14, padX - 2);
+    font = `700 ${fontSize}px Fredoka, system-ui, sans-serif`;
+    textW = getTextWidth(ctx, font, df.caption);
+  }
+
+  const boxW = Math.min(maxBannerW, textW + padX * 2);
+  const boxH = fontSize * 1.48 + 4;
+  const rotAngle = -0.04;
+
+  // Draw tilted main caption banner
+  ctx.save();
+  ctx.translate(w * 0.5, centerY);
+  ctx.scale(popScale, popScale);
+  ctx.rotate(rotAngle);
 
   ctx.fillStyle = '#0f172a';
   ctx.strokeStyle = '#ff2a5f';
-  ctx.lineWidth = 6;
+  ctx.lineWidth = isPortraitNarrow ? 4.5 : 6;
   ctx.beginPath();
-  ctx.roundRect(-(textW * 0.5 + padX), -fontSize * 0.72, textW + padX * 2, fontSize * 1.44, 16);
+  ctx.roundRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH, 16);
   ctx.fill();
   ctx.stroke();
 
@@ -518,18 +536,75 @@ function drawDramaticDeathCard(ctx, w, h, df) {
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(df.caption, 0, 2);
+  ctx.fillText(df.caption, 0, 1);
+  ctx.restore();
 
-  // Clear cause-of-death reason + non-blocking skip hint
-  ctx.rotate(0.045);
+  // Compute safe vertical start strictly BELOW the lowest rotated corner of the banner
+  const rotExtraH = Math.abs(Math.sin(rotAngle)) * (boxW * 0.5);
+  let cursorY = centerY + (boxH * 0.5 + rotExtraH + 6) * popScale + 14;
+
+  // Draw un-rotated Cause pill (auto-wrapped cleanly within maxTextW)
   if (df.reason) {
-    ctx.font = '700 15px Fredoka, system-ui, sans-serif';
+    const rFontSize = isPortraitNarrow ? 13 : 15;
+    const rFont = `700 ${rFontSize}px Fredoka, system-ui, sans-serif`;
+    ctx.font = rFont;
+    const maxReasonW = Math.max(200, w - 48);
+    const words = df.reason.split(' ');
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i++) {
+      const candidate = current ? `${current} ${words[i]}` : words[i];
+      if (getTextWidth(ctx, rFont, candidate) <= maxReasonW - 24 || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    if (current) lines.push(current);
+
+    let pillTextW = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const lw = getTextWidth(ctx, rFont, lines[i]);
+      if (lw > pillTextW) pillTextW = lw;
+    }
+    const lineH = rFontSize + 5;
+    const pillW = Math.min(maxReasonW, pillTextW + 26);
+    const pillH = lines.length * lineH + 10;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(w * 0.5 - pillW * 0.5, cursorY, pillW, pillH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = rFont;
     ctx.fillStyle = '#fde047';
-    ctx.fillText(df.reason, 0, fontSize * 0.94);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], w * 0.5, cursorY + 5 + lineH * (i + 0.5));
+    }
+    ctx.restore();
+    cursorY += pillH + 14;
   }
+
+  // Crisp skip hint safely separated below reason pill
+  ctx.save();
   ctx.font = '700 12px Nunito, system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillText('Tap or press any key to skip', 0, fontSize * (df.reason ? 1.28 : 0.98));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  const skipLabel = 'Tap or press any key to skip';
+  const skipW = getTextWidth(ctx, ctx.font, skipLabel) + 20;
+  ctx.beginPath();
+  ctx.roundRect(w * 0.5 - skipW * 0.5, cursorY - 10, skipW, 22, 999);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillText(skipLabel, w * 0.5, cursorY + 1);
   ctx.restore();
 }
 

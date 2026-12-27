@@ -214,7 +214,7 @@ const game = {
   damageFlash: 0,
   armorFlash: 0,
   soapBubbleTimer: 0,
-  deathFreeze: { timer: 0, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
+  deathFreeze: { timer: 0, duration: 1.55, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
   chaosChain: [],
   chaosTimer: 0,
   chaosToastTimer: 0,
@@ -808,7 +808,8 @@ function flushChaosChain() {
 function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null, reason = '') {
   const caption = forceCaption || DEATH_CAPTIONS[game.captionCursor % DEATH_CAPTIONS.length];
   game.captionCursor++;
-  game.deathFreeze.timer = 0.55;
+  game.deathFreeze.duration = 1.55;
+  game.deathFreeze.timer = 1.55;
   game.deathFreeze.caption = caption;
   game.deathFreeze.reason = reason;
   game.deathFreeze.pendingFailAfter = pendingFailAfter;

@@ -822,9 +822,10 @@ kbd {
 
 .chaos-toast {
   position: fixed;
-  top: 66px;
+  top: max(66px, calc(58px + env(safe-area-inset-top, 0px)));
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
   background: #0f172a;
   color: #fff;
   border: 3px solid #fde047;
@@ -838,6 +839,15 @@ kbd {
 }
 .chaos-chain { font-family: var(--font-display); font-size: 0.8rem; color: #bae6fd; }
 .chaos-clout { font-family: var(--font-display); font-size: 1.12rem; font-weight: 700; color: #fde047; }
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .chaos-toast {
+    top: calc(146px + env(safe-area-inset-top, 0px));
+    padding: 6px 14px;
+  }
+  .chaos-chain { font-size: 0.74rem; }
+  .chaos-clout { font-size: 1rem; }
+}
 
 .share-card { max-width: 430px; }
 .share-stamp {
@@ -924,6 +934,7 @@ kbd {
 }
 .touch-left,
 .touch-right { display: flex; gap: 12px; pointer-events: auto; }
+.touch-left { gap: 18px; }
 
 .touch-btn {
   width: 66px;
@@ -1330,7 +1341,7 @@ kbd {
 .touch-btn::after {
   content: '';
   position: absolute;
-  inset: -10px;
+  inset: -6px;
 }
 
 .touch-jump {
@@ -1735,9 +1746,72 @@ kbd {
 
 /* Landscape phone polish */
 @media (max-height: 460px) and (orientation: landscape) {
-  .touch-btn { width: 62px; height: 62px; }
+  .touch-btn { min-width: 56px; min-height: 56px; width: 62px; height: 62px; }
   .touch-jump { width: 84px; height: 74px; }
   .hud { padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left)); }
+
+  /* Compact 2-column Pause modal so the entire menu fits on one landscape phone screen with zero scrolling */
+  #screen-pause .modal-card {
+    max-width: 680px;
+    width: min(94vw, 680px);
+    padding: 14px 18px;
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    grid-auto-rows: min-content;
+    column-gap: 16px;
+    row-gap: 8px;
+    align-items: start;
+  }
+  #screen-pause .modal-card h2 {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 1.32rem;
+    line-height: 1.15;
+  }
+  #screen-pause .pause-sub {
+    grid-column: 1 / -1;
+    margin: -4px 0 4px;
+    font-size: 0.82rem;
+  }
+  #screen-pause .pause-primary-stack {
+    grid-column: 1;
+    grid-row: 3 / span 2;
+    gap: 7px;
+    margin: 0;
+  }
+  #screen-pause .pause-primary-stack .btn,
+  #screen-pause #btn-pause-menu {
+    padding: 9px 14px;
+    font-size: 0.88rem;
+  }
+  #screen-pause #btn-pause-menu {
+    grid-column: 1;
+    grid-row: 5;
+    margin: 0;
+  }
+  #screen-pause .audio-group-bar {
+    grid-column: 2;
+    grid-row: 3;
+    margin: 0;
+  }
+  #screen-pause .compact-gfx-row {
+    grid-column: 2;
+    grid-row: 4;
+    margin: 0;
+    padding: 6px 10px;
+  }
+  #screen-pause .pause-backup-tucked {
+    grid-column: 2;
+    grid-row: 5;
+    margin: 0;
+    padding: 8px 10px;
+  }
+  #screen-pause .cloud-status-line,
+  #screen-pause .save-backup-note {
+    font-size: 0.68rem;
+    margin-top: 4px;
+    margin-bottom: 0;
+  }
 }
 
 
