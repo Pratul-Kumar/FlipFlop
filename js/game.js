@@ -2195,8 +2195,7 @@ function updatePlayer(dt) {
           sound.playJuice();
           haptic([12, 24, 14]);
           const prevHp = game.hp;
-          const isLowHp = prevHp <= 50;
-          const healAmount = isLowHp ? (isHardMode() ? 25 : 35) : (isHardMode() ? 10 : 15);
+          const healAmount = isHardMode() ? 5 : 10;
           if (prevHp < MAX_HP) {
             game.hp = Math.min(MAX_HP, prevHp + healAmount);
           }
