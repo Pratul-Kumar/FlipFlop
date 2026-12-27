@@ -53,6 +53,8 @@
         <div class="timer-pill hidden" id="hud-timer-wrap">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/></svg>
           <span id="hud-timer-text">00:00.00</span>
+          <span class="tt-meta" id="hud-tt-targets"></span>
+          <span class="tt-ghost-tag hidden" id="hud-tt-ghost">👻 PB</span>
         </div>
         <div class="distance-pill hidden" id="hud-distance-wrap">
           <span id="hud-distance-text">0m</span>
@@ -264,8 +266,8 @@
             <button class="mini-tab cloud-btn" id="btn-modes-cloud-signin" type="button">☁️ Cloud Sign-In</button>
             <button class="mini-tab cloud-btn hidden" id="btn-modes-cloud-sync" type="button">Sync Now</button>
             <button class="mini-tab hidden" id="btn-modes-cloud-signout" type="button">Sign Out</button>
-            <button class="mini-tab" id="btn-modes-export-save" type="button" title="Download backup JSON">Export</button>
-            <button class="mini-tab" id="btn-modes-import-save" type="button" title="Load backup JSON">Import</button>
+            <button class="mini-tab" id="btn-modes-export-save" type="button" title="Download backup JSON">Export Save</button>
+            <button class="mini-tab" id="btn-modes-import-save" type="button" title="Load backup JSON">Import Save</button>
           </div>
         </div>
       </div>
@@ -324,7 +326,11 @@
             <div class="intro-rule-emoji">🎮</div>
             <div>
               <h3>How to Play</h3>
-              <p><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> to run<br><kbd>Space</kbd> / <kbd>↑</kbd> to jump<br>On phone: use big buttons!</p>
+              <p class="rule-keys">
+                <span class="rule-key-line"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> to run</span>
+                <span class="rule-key-line"><kbd>Space</kbd> / <kbd>↑</kbd> to jump</span>
+                <span class="rule-phone-note">On phone: use big buttons!</span>
+              </p>
             </div>
           </div>
           <div class="intro-rule">

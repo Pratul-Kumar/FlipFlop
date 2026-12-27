@@ -216,9 +216,10 @@ export function renderWorld(ctx, w, h, state) {
   }
 
   // Platforms (photoscanned-style cached textures on MEDIUM & HIGH + Cascade 1 underside shadow!)
+  const worldBottomY = camera.y + (h * 0.5) / totalZoom + 120;
   for (const p of level.platforms) {
     if (p.crumbled || !visible(p.x, p.w)) continue;
-    drawPlatform(ctx, p, theme, time, allSoapActive, medFx ? assets : null);
+    drawPlatform(ctx, p, theme, time, allSoapActive, medFx ? assets : null, worldBottomY);
     // Dynamic real-time planar reflection inside glossy soap/ice decks!
     if (highFx && (p.type === 'ice' || (allSoapActive && p.type === 'solid'))) {
       drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, assets);
@@ -975,7 +976,7 @@ function drawMovingTrack(ctx, p) {
   ctx.restore();
 }
 
-function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null) {
+function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null, worldBottomY = 0) {
   ctx.save();
   let ox = 0;
   let oy = 0;
@@ -985,6 +986,9 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
   }
   const x = p.x + ox;
   const y = p.y + oy;
+  // Extend visual body of deep grounded blocks cleanly to bottom edge of screen (hitbox p.h untouched!)
+  const isDeepGround = p.h >= 240 && p.type !== 'wall' && p.type !== 'moving' && p.type !== 'crumble' && p.type !== 'lag';
+  const drawH = isDeepGround && worldBottomY > y + p.h ? worldBottomY - y : p.h;
 
   ctx.lineWidth = 3.2;
   ctx.strokeStyle = INK;
@@ -1077,7 +1081,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     // Lush Iridescent SOAP Bar Platform: pearly pink-mint-sky body, foam suds cap & floating glossy bubbles!
     ctx.fillStyle = '#2dd4bf';
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.fill();
 
     ctx.save();
@@ -1088,11 +1092,11 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     ctx.fillStyle = 'rgba(196, 181, 253, 0.24)';
     ctx.fillRect(x, y + 90, p.w, 72);
     ctx.fillStyle = 'rgba(15, 118, 110, 0.22)';
-    ctx.fillRect(x, y + 162, p.w, p.h);
+    ctx.fillRect(x, y + 162, p.w, drawH);
 
     if (assets && assets.patterns.soap) {
       ctx.fillStyle = assets.patterns.soap;
-      ctx.fillRect(x, y, p.w, p.h);
+      ctx.fillRect(x, y, p.w, drawH);
     }
     // Glossy pearly diagonal sheen bands
     ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
@@ -1100,8 +1104,8 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.beginPath();
       ctx.moveTo(sx, y + 2);
       ctx.lineTo(sx + 28, y + 2);
-      ctx.lineTo(sx - 24, y + Math.min(p.h, 190));
-      ctx.lineTo(sx - 52, y + Math.min(p.h, 190));
+      ctx.lineTo(sx - 24, y + Math.min(drawH, 190));
+      ctx.lineTo(sx - 52, y + Math.min(drawH, 190));
       ctx.closePath();
       ctx.fill();
     }
@@ -1110,7 +1114,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     ctx.fillRect(x, y + 24, p.w, 9);
     ctx.restore();
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.stroke();
 
     // Fluffy scalloped white SOAP SUDS cap!
@@ -1164,7 +1168,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     // Crisp Glacial Crystal ICE Platform: arctic facets, fractured veins, snow crust & hanging icicles!
     ctx.fillStyle = '#0369a1';
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.fill();
 
     ctx.save();
@@ -1174,11 +1178,11 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
     ctx.fillRect(x, y + 20, p.w, 34);
     ctx.fillStyle = 'rgba(8, 47, 73, 0.26)';
-    ctx.fillRect(x, y + 140, p.w, p.h);
+    ctx.fillRect(x, y + 140, p.w, drawH);
 
     if (assets && assets.patterns.ice) {
       ctx.fillStyle = assets.patterns.ice;
-      ctx.fillRect(x, y, p.w, p.h);
+      ctx.fillRect(x, y, p.w, drawH);
     }
     // Crisp angular refraction sheen bands
     ctx.fillStyle = 'rgba(240, 249, 255, 0.3)';
@@ -1193,7 +1197,7 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     }
     ctx.restore();
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.stroke();
 
     // Hanging sharp glacial icicles underneath the frozen top lip!
@@ -1298,21 +1302,21 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     const isMud = p.surface === 'mud';
     ctx.fillStyle = isMud ? '#4E311B' : theme.deckSide;
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.fill();
 
     if (assets && (isMud ? assets.patterns.mud : assets.patterns.earth)) {
       ctx.save();
       ctx.clip();
       ctx.fillStyle = isMud ? assets.patterns.mud : assets.patterns.earth;
-      ctx.fillRect(x, y + 22, p.w, Math.max(0, p.h - 22));
+      ctx.fillRect(x, y + 22, p.w, Math.max(0, drawH - 22));
       // Subtle AO band underneath overhanging cap
       ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
       ctx.fillRect(x, y + 24, p.w, 10);
       ctx.restore();
     }
     ctx.beginPath();
-    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.roundRect(x, y, p.w, drawH, [14, 14, 6, 6]);
     ctx.stroke();
 
     // Grass / mud deck cap
@@ -1331,11 +1335,12 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     ctx.roundRect(x, y, p.w, 25, [14, 14, 6, 6]);
     ctx.stroke();
 
-    // Overhanging scalloped grass tufts (single cached repeat-x blit!)
-    if (!isMud && assets && assets.grassEdgePattern && p.w >= 48) {
+    // Overhanging theme-matched scalloped grass tufts (cached per deckTop color!)
+    if (!isMud && assets && assets.getGrassEdgePattern && p.w >= 48) {
+      const grassEdgePat = assets.getGrassEdgePattern(theme.deckTop);
       ctx.save();
       ctx.translate(x + 8, y + 21);
-      ctx.fillStyle = assets.grassEdgePattern;
+      ctx.fillStyle = grassEdgePat;
       ctx.fillRect(0, 0, Math.max(0, p.w - 16), 20);
       ctx.restore();
     }

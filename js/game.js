@@ -214,6 +214,7 @@ const game = {
   damageFlash: 0,
   armorFlash: 0,
   soapBubbleTimer: 0,
+  playerHasActed: false,
   deathFreeze: { timer: 0, duration: 1.55, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
   chaosChain: [],
   chaosTimer: 0,
@@ -306,7 +307,7 @@ function setQuality(q) {
 function cycleQuality() {
   sound.unlock();
   sound.playClick();
-  const order = ['low', 'medium', 'high'];
+  const order = ['high', 'medium', 'low'];
   const next = order[(order.indexOf(getQuality()) + 1) % order.length];
   setQuality(next);
 }
@@ -498,6 +499,7 @@ function startRun(mode, levelIndex = 0) {
   game.hitstop = 0;
   game.damageFlash = 0;
   game.armorFlash = 0;
+  game.playerHasActed = false;
   lastEndlessKey = '';
   game.deathFreeze.timer = 0;
   game.deathFreeze.pendingFailAfter = false;
@@ -516,12 +518,13 @@ function startRun(mode, levelIndex = 0) {
   game.camera.shake = 0;
 
   chaosToast.classList.add('hidden');
+  setBackupStatus('Auto-saved in this browser. Export to back up.');
   clearInputs();
   setScreen('playing');
   updateHudVisibility();
   updateHud();
   const c = activeCurse();
-  spawnCallout(game.player.x + 20, game.player.y - 40, c ? c.name.toUpperCase() : (mode === 'endless' ? 'SURVIVE!' : 'GO!'), '#fde047', 28);
+  spawnCallout(game.player.x + 135, game.player.y - 96, c ? c.name.toUpperCase() : (mode === 'endless' ? 'SURVIVE!' : 'GO!'), '#fde047', 26);
 }
 
 function setScreen(name) {
@@ -541,6 +544,9 @@ function setScreen(name) {
   if (name !== 'playing') {
     chaosToast.classList.add('hidden');
   }
+  if (name === 'title' || name === 'modes') {
+    setBackupStatus('Auto-saved in this browser. Export to back up.');
+  }
   if (name === 'title') {
     updateProgressBadges();
   }
@@ -552,6 +558,8 @@ function setScreen(name) {
 }
 
 function updateHudVisibility() {
+  const ttTargetsEl = document.getElementById('hud-tt-targets');
+  const ttGhostEl = document.getElementById('hud-tt-ghost');
   if (game.mode === 'city') {
     hudModeBadge.textContent = `LV ${game.level.num}`;
     hudProgressWrap.classList.remove('hidden');
@@ -562,6 +570,13 @@ function updateHudVisibility() {
     hudProgressWrap.classList.remove('hidden');
     hudTimerWrap.classList.remove('hidden');
     hudDistanceWrap.classList.add('hidden');
+    if (ttTargetsEl && game.level.medals) {
+      ttTargetsEl.textContent = `🥇${game.level.medals.gold}s • 🥈${game.level.medals.silver}s`;
+    }
+    if (ttGhostEl) {
+      const hasGhost = Boolean(save.ghosts[game.levelIndex]?.length);
+      ttGhostEl.classList.toggle('hidden', !hasGhost);
+    }
   } else {
     hudModeBadge.textContent = '∞ CHAOS';
     hudProgressWrap.classList.add('hidden');
@@ -769,6 +784,7 @@ function renderTrophiesUI() {
 // ==================== CHAOS SCORE COMBO SYSTEM ====================
 function addChaosEvent(label, points = 60) {
   if (game.demoMode) return;
+  if (!game.playerHasActed && label === 'Prop Smash') return;
   game.chaosChain.push({ label, points });
   game.chaosTimer = 2.4;
   if (game.chaosChain.length >= 2) {
@@ -1315,7 +1331,8 @@ function stepSimulation(dt) {
           pr.vy = -440 / pr.mass;
           pr.angVel = dir * 14;
           spawnParticles(prCx, prCy, 7, { colors: ['#fde047', '#fb923c', '#fff'], size: 4.5, life: 0.4 });
-          if (!game.demoMode && !pr.smashClouted) {
+          const nearPlayer = Math.abs(prCx - (game.player.x + game.player.w * 0.5)) <= 360;
+          if (!game.demoMode && !pr.smashClouted && game.playerHasActed && (pr.playerKicked || nearPlayer)) {
             pr.smashClouted = true;
             save.totalPropHits++;
             progressQuest('props_4', 1);
@@ -1485,6 +1502,9 @@ function updatePlayer(dt) {
   const curse = activeCurse();
   const grav = getCurrentGravity();
   const ctrl = game.demoMode ? getDemoInput() : input;
+  if (!game.demoMode && !game.playerHasActed && (ctrl.left || ctrl.right || ctrl.jumpPressed)) {
+    game.playerHasActed = true;
+  }
 
   if (p.invulnTimer > 0) p.invulnTimer -= dt;
   if (p.slipTimer > 0) p.slipTimer -= dt;
@@ -1748,6 +1768,7 @@ function updatePlayer(dt) {
         p.vx *= 0.84;
         if (!game.demoMode && pr.hitCooldown <= 0) {
           pr.hitCooldown = 0.22;
+          pr.playerKicked = true;
           sound.playLand(false);
           save.totalPropHits++;
           progressQuest('props_4', 1);
@@ -2364,7 +2385,7 @@ function frame(ts) {
     callouts: activeCallouts,
     ghostFrame: game.screen === 'playing' ? getGhostFrame() : null,
     tombstones: getCombinedTombstones(),
-    cursedModifier: activeCurse(),
+    cursedModifier: save.cursedEnabled ? dailyCurse : null,
     deathFreeze: game.deathFreeze,
     damageFlash: game.damageFlash,
     armorFlash: game.armorFlash,

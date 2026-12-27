@@ -199,8 +199,21 @@ export class GraphicsAssets {
     return c;
   }
 
+  // Cached per-theme scalloped grass fringe so LV 2 / LV 4 / LV 5 fringes match deckTop seamlessly
+  getGrassEdgePattern(color) {
+    if (!this._grassEdgeCache) this._grassEdgeCache = new Map();
+    const key = color || '#22C55E';
+    let pat = this._grassEdgeCache.get(key);
+    if (!pat) {
+      const strip = this._bakeGrassEdgeStrip(key);
+      pat = this.ctx.createPattern(strip, 'repeat-x');
+      this._grassEdgeCache.set(key, pat);
+    }
+    return pat;
+  }
+
   // Pre-baked overhanging scalloped grass tuft edge strip (128×20, repeat-x)
-  _bakeGrassEdgeStrip() {
+  _bakeGrassEdgeStrip(baseColor = '#22C55E') {
     const w = 128;
     const h = 20;
     const c = makeCanvas(w, h);
@@ -215,8 +228,8 @@ export class GraphicsAssets {
       g.arc(x + 8, 5, r + 1, 0, Math.PI);
       g.fill();
     }
-    // Overhanging green grass scallops
-    g.fillStyle = '#22C55E';
+    // Overhanging theme-matched grass scallops
+    g.fillStyle = baseColor;
     g.strokeStyle = '#1E293B';
     g.lineWidth = 2.0;
     g.beginPath();
@@ -230,8 +243,12 @@ export class GraphicsAssets {
     g.fill();
     g.stroke();
 
+    // Subtle shade glaze so fringe sits naturally beneath deck cap
+    g.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    g.fillRect(0, 0, w, 4);
+
     // Bright top-left sunlit blade accents
-    g.strokeStyle = 'rgba(220, 252, 231, 0.55)';
+    g.strokeStyle = 'rgba(255, 255, 245, 0.45)';
     g.lineWidth = 1.4;
     for (let x = 6; x < w; x += 22) {
       g.beginPath();
@@ -462,14 +479,14 @@ export class GraphicsAssets {
     return c;
   }
 
-  // Glossy Iridescent SOAP texture: creamy pastel swirls + overlapping translucent soap bubbles & rainbow glints
+  // Glossy Iridescent SOAP texture (100% seamless tile: periodic swirls + wrapped bubbles & glints!)
   _bakeSoapTexture() {
     const size = 128;
     const c = makeCanvas(size, size);
     const g = c.getContext('2d');
     const rand = mulberry32(9001);
 
-    // Pearly marbled soap ribbons
+    // Seamless periodic marbled soap ribbons (exact 0 == size Y and slope!)
     const swirls = [
       'rgba(244, 114, 182, 0.16)', // pastel pink
       'rgba(167, 243, 208, 0.18)', // mint foam
@@ -479,46 +496,68 @@ export class GraphicsAssets {
     for (let i = 0; i < 8; i++) {
       g.strokeStyle = swirls[i % swirls.length];
       g.lineWidth = 12 + rand() * 14;
-      g.lineCap = 'round';
+      g.lineCap = 'butt';
       const y0 = (i / 8) * size;
-      g.beginPath();
-      g.moveTo(-10, y0);
-      g.bezierCurveTo(size * 0.3, y0 + Math.sin(i) * 18, size * 0.7, y0 - Math.cos(i) * 18, size + 10, y0);
-      g.stroke();
+      const amp = 8 + (i % 3) * 4;
+      const phase = i * 1.1;
+      for (let oy = -size; oy <= size; oy += size) {
+        g.beginPath();
+        for (let x = 0; x <= size; x += 8) {
+          const y = y0 + oy + Math.sin((x / size) * Math.PI * 2 + phase) * amp;
+          if (x === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
     }
 
-    // Iridescent glossy soap bubbles (ring + rainbow edge + crisp white specular crescent!)
-    for (let i = 0; i < 28; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const r = 4 + rand() * 10.5;
-      const fill = g.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-      fill.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
-      fill.addColorStop(0.65, 'rgba(255, 255, 255, 0.06)');
-      fill.addColorStop(1, rand() < 0.5 ? 'rgba(244, 114, 182, 0.32)' : 'rgba(103, 232, 249, 0.32)');
-      g.fillStyle = fill;
-      g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
-      g.fill();
-
-      g.strokeStyle = 'rgba(255, 255, 255, 0.58)';
-      g.lineWidth = 1.1;
-      g.stroke();
-
-      // Tiny curved window highlight inside bubble
-      g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-      g.lineWidth = 1.4;
-      g.beginPath();
-      g.arc(x, y, r * 0.65, -2.55, -1.55);
-      g.stroke();
+    // Iridescent glossy soap bubbles wrapped seamlessly across edges
+    for (let i = 0; i < 24; i++) {
+      const bx = rand() * size;
+      const by = rand() * size;
+      const r = 4 + rand() * 10;
+      const rimCol = rand() < 0.5 ? 'rgba(244, 114, 182, 0.32)' : 'rgba(103, 232, 249, 0.32)';
+      for (let ox = -size; ox <= size; ox += size) {
+        for (let oy = -size; oy <= size; oy += size) {
+          const x = bx + ox;
+          const y = by + oy;
+          if (x + r < 0 || x - r > size || y + r < 0 || y - r > size) continue;
+          const fill = g.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+          fill.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
+          fill.addColorStop(0.65, 'rgba(255, 255, 255, 0.06)');
+          fill.addColorStop(1, rimCol);
+          g.fillStyle = fill;
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.fill();
+          g.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+          g.lineWidth = 1.1;
+          g.stroke();
+          g.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+          g.lineWidth = 1.35;
+          g.beginPath();
+          g.arc(x, y, r * 0.65, -2.55, -1.55);
+          g.stroke();
+        }
+      }
     }
 
-    // Fine white suds foam speckles
-    for (let i = 0; i < 70; i++) {
-      g.fillStyle = `rgba(255, 255, 255, ${0.25 + rand() * 0.4})`;
-      g.beginPath();
-      g.arc(rand() * size, rand() * size, 0.9 + rand() * 1.8, 0, Math.PI * 2);
-      g.fill();
+    // Fine white suds foam speckles (wrapped seamlessly)
+    for (let i = 0; i < 64; i++) {
+      const sx = rand() * size;
+      const sy = rand() * size;
+      const sr = 0.9 + rand() * 1.7;
+      g.fillStyle = `rgba(255, 255, 255, ${0.24 + rand() * 0.38})`;
+      for (let ox = -size; ox <= size; ox += size) {
+        for (let oy = -size; oy <= size; oy += size) {
+          const x = sx + ox;
+          const y = sy + oy;
+          if (x + sr < 0 || x - sr > size || y + sr < 0 || y - sr > size) continue;
+          g.beginPath();
+          g.arc(x, y, sr, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
     }
 
     return c;

@@ -1814,5 +1814,55 @@ kbd {
   }
 }
 
+/* Time Trial HUD medal targets & PB ghost badge */
+.tt-meta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
+  padding-left: 6px;
+  border-left: 2px solid #cbd5e1;
+  white-space: nowrap;
+}
+.tt-ghost-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: #dbeafe;
+  color: #1d4ed8;
+  border: 1.5px solid #93c5fd;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .tt-meta { font-size: 0.66rem; padding-left: 4px; }
+}
+
+/* RULES -> How to Play keycap breathing room */
+.rule-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+}
+.rule-key-line { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.rule-phone-note { margin-top: 3px; font-weight: 700; color: #334155; }
+
+/* Center Daily Quests header symmetrically opposite the 44px close button */
+#screen-quests .modal-header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+}
+#screen-quests .modal-header > div {
+  grid-column: 2;
+  text-align: center;
+}
+#screen-quests .modal-header .modal-close-btn {
+  grid-column: 3;
+  justify-self: end;
+}
+
+
 
 
