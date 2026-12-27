@@ -14,7 +14,7 @@ import {
   getDailyCursedModifier,
   clampPlayerSpeed,
 } from './storage.js';
-import { SoundEngine } from './audio.js';
+import { SoundEngine } from './audio.js?v=meme1';
 import { OUTFITS, getOutfitById, isPaidOutfit } from './outfits.js';
 import {
   LEVEL_META,
@@ -24,9 +24,9 @@ import {
   createEndlessLevel,
   appendEndlessChunk,
   getEndlessTier,
-} from './levels.js';
+} from './levels.js?v=meme1';
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
-import { renderWorld } from './renderer.js';
+import { renderWorld } from './renderer.js?v=meme1';
 import { GraphicsAssets } from './graphics.js';
 import { CloudSaveService } from './cloud.js';
 
@@ -523,6 +523,7 @@ function loadDemoScene() {
   game.camera.zoom = computeBaseZoom();
   game.camera.shake = 0;
   chaosToast.classList.add('hidden');
+  sound.stopMemeClip();
 }
 
 function getDefaultBackupText() {
@@ -533,6 +534,7 @@ function getDefaultBackupText() {
 
 function startDemo() {
   sound.unlock();
+  sound.stopMemeClip();
   sound.playClick();
   game.demoMode = false;
   game.isDemoRun = true;
@@ -625,6 +627,7 @@ function startRun(mode, levelIndex = 0) {
     return;
   }
   sound.unlock();
+  sound.stopMemeClip();
   sound.playClick();
   game.demoMode = false;
   game.isDemoRun = false;
@@ -698,6 +701,7 @@ function setScreen(name) {
   }
   if (name === 'title' || name === 'modes') {
     setBackupStatus(getDefaultBackupText());
+    sound.stopMemeClip();
   }
   if (name === 'title') {
     updateProgressBadges();
@@ -706,6 +710,7 @@ function setScreen(name) {
   if (name === 'paused') {
     updateSpeedUI();
     sound.stopMusic();
+    sound.stopMemeClip();
   } else if (name === 'playing' && !save.musicMuted && sound.unlocked && !document.hidden) {
     sound.startMusic();
   }
@@ -979,6 +984,12 @@ function flushChaosChain() {
   game.chaosTimer = 0;
 }
 
+function isNearFinishLine() {
+  if (game.isDemoRun || !game.level || !Number.isFinite(game.level.finishX)) return false;
+  const pcx = game.player.x + game.player.w * 0.5;
+  return (game.level.finishX - pcx) <= 650;
+}
+
 // ==================== SKIPPABLE DRAMATIC FREEZE-FRAME ====================
 function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null, reason = '') {
   const caption = forceCaption || DEATH_CAPTIONS[game.captionCursor % DEATH_CAPTIONS.length];
@@ -988,7 +999,11 @@ function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null, re
   game.deathFreeze.caption = caption;
   game.deathFreeze.reason = reason;
   game.deathFreeze.pendingFailAfter = pendingFailAfter;
-  sound.playVineBoom();
+  if (pendingFailAfter) {
+    sound.playDeathMeme(isNearFinishLine());
+  } else {
+    sound.playVineBoom();
+  }
 }
 
 function skipDeathFreezeIfActive() {
@@ -2091,17 +2106,28 @@ function updatePlayer(dt) {
     for (let i = 0; i < game.level.coins.length; i++) {
       const c = game.level.coins[i];
       if (c.collected) continue;
-      if (Math.hypot(pcx - c.x, pcy - c.y) < (c.big ? 44 : 38)) {
+      if (Math.hypot(pcx - c.x, pcy - c.y) < (c.juice || c.big ? 46 : 38)) {
         c.collected = true;
-        const val = c.big ? 5 : 1;
+        const val = (c.juice || c.big) ? 5 : 1;
         game.runCoins += val;
         if (save.cursedEnabled) progressQuest('cursed_coins_50', val);
-        sound.playCoin(c.big);
-        haptic(8);
-        spawnParticles(c.x, c.y, c.big ? 10 : 5, {
-          colors: ['#fde047', '#fffbeb', '#fbbf24'], minSpeed: 60, maxSpeed: 200, lift: 70, size: 4.5, shape: 'star', life: 0.42,
-        });
-        if (c.big) spawnCallout(c.x, c.y - 18, '+5!', '#fde047', 24);
+        if (c.juice) {
+          sound.playJuice();
+          haptic([12, 24, 14]);
+          if (game.hp < MAX_HP) game.hp = Math.min(MAX_HP, game.hp + 15);
+          spawnRing(c.x, c.y, 34, '#fb923c');
+          spawnParticles(c.x, c.y, 14, {
+            colors: ['#ff9f1c', '#fb923c', '#fde047', '#fff7ed'], minSpeed: 70, maxSpeed: 230, lift: 85, size: 5.5, shape: 'circle', life: 0.48,
+          });
+          spawnCallout(c.x, c.y - 22, 'JUICE! +5', '#ff9f1c', 26);
+        } else {
+          sound.playCoin(c.big);
+          haptic(8);
+          spawnParticles(c.x, c.y, c.big ? 10 : 5, {
+            colors: ['#fde047', '#fffbeb', '#fbbf24'], minSpeed: 60, maxSpeed: 200, lift: 70, size: 4.5, shape: 'star', life: 0.42,
+          });
+          if (c.big) spawnCallout(c.x, c.y - 18, '+5!', '#fde047', 24);
+        }
       }
     }
   }
@@ -2260,7 +2286,7 @@ function triggerWin() {
 }
 
 function triggerFail() {
-  sound.playFail();
+  sound.playFail(isNearFinishLine());
   haptic([24, 30, 36]);
   const cloutCoins = Math.floor(game.runClout / 10);
   const earned = game.runCoins + cloutCoins;

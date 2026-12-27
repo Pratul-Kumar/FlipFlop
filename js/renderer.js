@@ -253,10 +253,11 @@ export function renderWorld(ctx, w, h, state) {
     if (!pw.collected && visible(pw.x, 40)) drawPowerup(ctx, pw, time);
   }
 
-  // Coins (or disguised banana peels during Cursed City day!)
+  // Coins (Juice icon stays a juice glass; regular coins may be disguised during Cursed City day!)
   for (const c of level.coins) {
-    if (!c.collected && visible(c.x, 30)) {
-      if (bananaCoinsActive) drawBananaCoinDisguise(ctx, c, time);
+    if (!c.collected && visible(c.x, 34)) {
+      if (c.juice) drawJuiceCoin(ctx, c, time);
+      else if (bananaCoinsActive) drawBananaCoinDisguise(ctx, c, time);
       else drawCoin(ctx, c, time, highFx ? assets : null);
     }
   }
@@ -410,7 +411,8 @@ function drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, asset
   // Reflect nearby coins above this glossy deck
   for (const c of level.coins) {
     if (c.collected || c.x < p.x || c.x > p.x + p.w || c.y < p.y - 170) continue;
-    drawCoin(ctx, c, time, null);
+    if (c.juice) drawJuiceCoin(ctx, c, time);
+    else drawCoin(ctx, c, time, null);
   }
   ctx.restore();
 }
@@ -2023,6 +2025,124 @@ function drawCoin(ctx, c, time, assets) {
     ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+function drawJuiceCoin(ctx, c, time) {
+  const bob = Math.sin(time * 4.5 + c.bobPhase) * 5.5;
+  const tilt = Math.sin(time * 3.1 + c.bobPhase) * 0.09;
+
+  ctx.save();
+  ctx.translate(c.x, c.y + bob);
+
+  // Soft sunny halo (no shadowBlur for mobile 60 FPS)
+  ctx.fillStyle = 'rgba(255, 169, 77, 0.36)';
+  ctx.beginPath();
+  ctx.arc(0, 1, 25 + Math.sin(time * 7) * 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(tilt);
+
+  // Striped red-and-white bendy straw behind rim
+  ctx.save();
+  ctx.lineWidth = 4.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.beginPath();
+  ctx.moveTo(4, -6);
+  ctx.lineTo(8, -19);
+  ctx.lineTo(15, -21);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#ff4d6d';
+  ctx.beginPath();
+  ctx.moveTo(4, -6);
+  ctx.lineTo(8, -19);
+  ctx.lineTo(15, -21);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.setLineDash([3, 3.2]);
+  ctx.beginPath();
+  ctx.moveTo(4, -6);
+  ctx.lineTo(8, -19);
+  ctx.lineTo(15, -21);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Orange/citrus slice on left rim
+  ctx.save();
+  ctx.translate(-11, -10);
+  ctx.fillStyle = '#fb923c';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef08a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tapered cartoon juice cup / glass
+  ctx.fillStyle = '#ff9f1c';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.7;
+  ctx.beginPath();
+  ctx.moveTo(-12, -9);
+  ctx.lineTo(12, -9);
+  ctx.lineTo(9, 15);
+  ctx.quadraticCurveTo(0, 18, -9, 15);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lower deeper mango shading for depth
+  ctx.fillStyle = '#f97316';
+  ctx.beginPath();
+  ctx.moveTo(-10.4, 2);
+  ctx.lineTo(10.4, 2);
+  ctx.lineTo(8.5, 14.2);
+  ctx.quadraticCurveTo(0, 16.8, -8.5, 14.2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Frothy cream rim top
+  ctx.fillStyle = '#fff7ed';
+  ctx.beginPath();
+  ctx.ellipse(0, -9, 12, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny top-left specular shine streak on glass
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(-7.5, -3.5, 3.3, 13, 2);
+  ctx.fill();
+
+  // Re-stroke cup outline crisp on top
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-12, -9);
+  ctx.lineTo(12, -9);
+  ctx.lineTo(9, 15);
+  ctx.quadraticCurveTo(0, 18, -9, 15);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(0, -9, 12, 4.2, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Tiny golden bubble sparkle
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(14, -4 + Math.sin(time * 8 + c.bobPhase) * 2, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.restore();
 }
 

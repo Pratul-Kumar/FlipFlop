@@ -278,6 +278,7 @@ export function hydrateLevel(raw) {
       collected: false,
       bobPhase: i * 0.55,
       big: false,
+      juice: false,
       ...c,
     })),
     checkpoints: (raw.checkpoints || []).map((cp, i) => ({
@@ -338,8 +339,9 @@ export function buildDemoLevel() {
       { x: 1085, y: Y - 30, w: 480, h: 350, type: 'solid' },
     ],
     coins: [
-      { x: 310, y: Y - 48 },
-      { x: 375, y: Y - 48 },
+      { x: 265, y: Y - 48 },
+      { x: 318, y: Y - 48 },
+      { x: 380, y: Y - 62, big: true, juice: true },
       { x: 518, y: Y - 110, big: true },
       { x: 740, y: Y - 48 },
       { x: 1048, y: Y - 140, big: true },
@@ -433,8 +435,10 @@ function level1() {
     coins: [
       ...coinRow(280, Y - 50, 4, 42),
       ...coinArc(515, 645, Y - 65, 76, 4),
+      { x: 760, y: Y - 56, big: true, juice: true },
       ...coinRow(1180, Y - 48, 5, 50),
       ...coinRow(1735, Y - 245, 3, 40),
+      { x: 2220, y: Y - 56, big: true, juice: true },
       ...coinArc(2115, 2305, Y - 120, 40, 3),
       ...coinRow(3210, Y - 92, 4, 52, true),
       ...coinRow(4050, Y - 85, 3, 45),
@@ -535,11 +539,13 @@ function level2() {
     coins: [
       ...coinArc(350, 490, Y - 50, 72, 4),
       ...coinRow(560, Y - 120, 4, 120),
+      { x: 790, y: Y - 56, big: true, juice: true },
       ...coinRow(1400, Y - 235, 3, 46, true),
       ...coinRow(2165, Y - 145, 2, 50),
       ...coinRow(2405, Y - 130, 2, 50),
       ...coinRow(2575, Y - 145, 2, 50, true),
       ...coinRow(2960, Y - 115, 5, 56),
+      { x: 3090, y: Y - 86, big: true, juice: true },
       ...coinRow(3845, Y - 150, 4, 62, true),
     ],
     botTombstones: [
@@ -636,9 +642,11 @@ function level3() {
     fakeFinish: { x: 4460, y: Y - 40 },
     coins: [
       ...coinRow(360, Y - 50, 6, 85),
+      { x: 540, y: Y - 56, big: true, juice: true },
       ...coinArc(1000, 1180, Y - 55, 85, 4),
       ...coinRow(1560, Y - 55, 4, 52),
       ...coinRow(2580, Y - 160, 6, 68, true),
+      { x: 2740, y: Y - 161, big: true, juice: true },
       ...coinRow(3760, Y - 125, 6, 68, true),
     ],
     botTombstones: [
@@ -741,10 +749,12 @@ function level4() {
     coins: [
       ...coinArc(200, 440, Y - 180, 95, 4),
       ...coinArc(480, 740, Y - 250, 95, 4, true),
+      { x: 785, y: Y - 206, big: true, juice: true },
       ...coinRow(1570, Y - 265, 5, 64, true),
       ...coinRow(2515, Y - 140, 2, 48),
       ...coinRow(2735, Y - 120, 2, 48),
       ...coinRow(2955, Y - 140, 2, 48),
+      { x: 3340, y: Y - 126, big: true, juice: true },
       ...coinRow(4130, Y - 125, 4, 58, true),
     ],
     botTombstones: [
@@ -853,11 +863,13 @@ function level5() {
     fakeFinish: { x: 5185, y: Y - 70 },
     coins: [
       ...coinRow(370, Y - 55, 5, 110),
+      { x: 560, y: Y - 56, big: true, juice: true },
       ...coinRow(1470, Y - 275, 4, 55, true),
       ...coinRow(1955, Y - 125, 2, 46),
       ...coinRow(2170, Y - 145, 2, 46),
       ...coinRow(2385, Y - 125, 2, 46),
       ...coinRow(2720, Y - 110, 6, 72, true),
+      { x: 2940, y: Y - 86, big: true, juice: true },
       ...coinRow(4140, Y - 140, 8, 95, true),
     ],
     botTombstones: [
@@ -903,8 +915,11 @@ export function createEndlessLevel() {
     platforms: [
       { x: -120, y: Y, w: 740, h: 320, type: 'solid' },
     ],
-    coins: coinRow(260, Y - 55, 4, 48),
-    powerups: [{ x: 460, y: Y - 52, kind: 'armor' }],
+    coins: [
+      ...coinRow(260, Y - 55, 4, 48),
+      { x: 470, y: Y - 56, big: true, juice: true },
+    ],
+    powerups: [{ x: 525, y: Y - 52, kind: 'armor' }],
     signs: [{ x: 210, y: Y, text: 'RUN!' }],
   });
 }
@@ -926,10 +941,15 @@ export function appendEndlessChunk(level) {
     crumbleTimer: 0, crumbled: false, respawnTimer: 0, phase: Math.random() * 6,
     lagTimer: 0, lagOffset: 0, lagGhostX: p.x,
   });
-  const pushCoin = (cx, cy, big = false) => level.coins.push({
-    id: `ec_${Math.random().toString(36).slice(2, 8)}`,
-    x: cx, y: cy, collected: false, bobPhase: cx * 0.02, big,
-  });
+  let chunkJuiceAdded = false;
+  const pushCoin = (cx, cy, big = false) => {
+    const isJuice = big && !chunkJuiceAdded && (level.endlessChunkCount % 2 === 0);
+    if (isJuice) chunkJuiceAdded = true;
+    level.coins.push({
+      id: `ec_${Math.random().toString(36).slice(2, 8)}`,
+      x: cx, y: cy, collected: false, bobPhase: cx * 0.02, big, juice: isJuice,
+    });
+  };
 
   if (Math.random() < 0.28) {
     level.powerups.push({
