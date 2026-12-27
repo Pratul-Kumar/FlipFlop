@@ -13,6 +13,7 @@ import {
   formatTime,
   getDailyCursedModifier,
   clampPlayerSpeed,
+  normalizeDifficulty,
 } from './storage.js';
 import { SoundEngine } from './audio.js?v=meme1';
 import { OUTFITS, getOutfitById, isPaidOutfit } from './outfits.js';
@@ -365,6 +366,46 @@ function cyclePlayerSpeed() {
   let idx = SPEED_CYCLE.findIndex((v) => v > cur + 0.02);
   if (idx === -1) idx = 0;
   setPlayerSpeed(SPEED_CYCLE[idx]);
+}
+
+function getDifficulty() {
+  return normalizeDifficulty(save.difficulty);
+}
+
+function isHardMode() {
+  return getDifficulty() === 'hard';
+}
+
+function updateDifficultyUI() {
+  const diff = getDifficulty();
+  const hard = diff === 'hard';
+  const hudBtn = document.getElementById('btn-hud-diff');
+  if (hudBtn) {
+    hudBtn.textContent = hard ? 'HARD' : 'EASY';
+    hudBtn.classList.toggle('hard', hard);
+    hudBtn.title = hard
+      ? 'Difficulty: HARD (faster hazards, heavy damage) — click to switch'
+      : 'Difficulty: EASY (low difficulty, calmer hazards) — click to switch';
+  }
+  document.querySelectorAll('[data-difficulty-btn]').forEach((btn) => {
+    const active = btn.dataset.difficultyBtn === diff;
+    btn.classList.toggle('active', active);
+    if (btn.classList.contains('chip')) {
+      btn.classList.toggle('chip-active', active);
+    }
+  });
+}
+
+function setDifficulty(val) {
+  save.difficulty = normalizeDifficulty(val);
+  saveLocalAndCloud(save);
+  updateDifficultyUI();
+}
+
+function toggleDifficulty() {
+  sound.unlock();
+  sound.playClick();
+  setDifficulty(isHardMode() ? 'easy' : 'hard');
 }
 
 function isTouchLikely() {
@@ -1095,9 +1136,12 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   save.totalBonks++;
   progressQuest('bonks_5', 1);
   haptic(18);
+  const hard = isHardMode();
   const scaledAmount = game.isDemoRun
     ? 0
-    : ((game.mode === 'city' && game.levelIndex <= 1) ? Math.max(8, Math.round(amount * 0.6)) : amount);
+    : hard
+      ? Math.round(amount * 1.35)
+      : ((game.mode === 'city' && game.levelIndex <= 1) ? Math.max(6, Math.round(amount * 0.5)) : Math.max(8, Math.round(amount * 0.7)));
   game.hp = Math.max(0, game.hp - scaledAmount);
   game.damageFlash = scaledAmount > 0 ? 1.0 : 0.4;
   if (reasonKey === 'hammer') game.hitstop = 0.055;
@@ -1237,7 +1281,9 @@ function stepSimulation(dt) {
   }
 
   const curse = activeCurse();
-  const hammerMult = curse && curse.id === 'hammers' ? 1.65 : 1.0;
+  const hardMode = !game.demoMode && !game.isDemoRun && isHardMode();
+  const diffMult = (game.demoMode || game.isDemoRun) ? 1.0 : (hardMode ? 1.25 : 0.8);
+  const hammerMult = (curse && curse.id === 'hammers' ? 1.65 : 1.0) * diffMult;
 
   // Moving, Lag Spike & Crumbling platforms
   for (let i = 0; i < game.level.platforms.length; i++) {
@@ -1298,18 +1344,22 @@ function stepSimulation(dt) {
   }
 
   // Aggressive Traffic Cones AI
+  const coneDetectRange = hardMode ? 230 : 155;
+  const conePatrolSpeed = hardMode ? 48 : 30;
+  const coneChargeSpeed = hardMode ? 345 : 230;
+  const coneRecoverTime = hardMode ? 0.75 : 1.1;
   for (let i = 0; i < game.level.cones.length; i++) {
     const cn = game.level.cones[i];
     if (cn.hitCooldown > 0) cn.hitCooldown -= dt;
     const distX = game.player.x - cn.x;
     const distY = Math.abs((game.player.y + game.player.h) - cn.y);
     if (cn.state === 'idle') {
-      if (Math.abs(distX) < 185 && distY < 90 && !game.demoMode) {
+      if (Math.abs(distX) < coneDetectRange && distY < 90 && !game.demoMode) {
         cn.dir = Math.sign(distX) || -1;
         cn.state = 'windup';
-        cn.stateTimer = 0.38;
+        cn.stateTimer = hardMode ? 0.3 : 0.42;
       } else {
-        cn.x += cn.dir * 38 * dt;
+        cn.x += cn.dir * conePatrolSpeed * dt;
         if (cn.x > cn.baseX + cn.patrol) cn.dir = -1;
         if (cn.x < cn.baseX - cn.patrol) cn.dir = 1;
       }
@@ -1317,9 +1367,9 @@ function stepSimulation(dt) {
       cn.stateTimer -= dt;
       if (cn.stateTimer <= 0) { cn.state = 'charge'; cn.stateTimer = 0.45; }
     } else if (cn.state === 'charge') {
-      cn.x = Math.max(cn.baseX - cn.patrol - 70, Math.min(cn.baseX + cn.patrol + 70, cn.x + cn.dir * 290 * dt));
+      cn.x = Math.max(cn.baseX - cn.patrol - 70, Math.min(cn.baseX + cn.patrol + 70, cn.x + cn.dir * coneChargeSpeed * dt));
       cn.stateTimer -= dt;
-      if (cn.stateTimer <= 0) { cn.state = 'recover'; cn.stateTimer = 1.0; }
+      if (cn.stateTimer <= 0) { cn.state = 'recover'; cn.stateTimer = coneRecoverTime; }
     } else {
       cn.stateTimer -= dt;
       if (cn.stateTimer <= 0) cn.state = 'idle';
@@ -1329,7 +1379,7 @@ function stepSimulation(dt) {
   // Giant Pigeon Flocks
   game.level.pigeonTimer -= dt;
   if (game.level.pigeonTimer <= 0 && game.level.pigeons.length < 3) {
-    game.level.pigeonTimer = 5.4 + Math.random() * 4.5;
+    game.level.pigeonTimer = hardMode ? (3.8 + Math.random() * 3.2) : (6.4 + Math.random() * 5.0);
     const fromRight = Math.random() < 0.7;
     game.level.pigeons.push({
       x: game.camera.x + (fromRight ? 680 : -680),
@@ -1389,10 +1439,10 @@ function stepSimulation(dt) {
     const sp = game.level.ballSpawners[i];
     sp.timer -= dt;
     if (sp.timer <= 0) {
-      sp.timer = sp.interval;
+      sp.timer = sp.interval * (hardMode ? 0.78 : 1.25);
       if (Math.abs(sp.x - game.camera.x) < 1350 && game.level.balls.length < 12) {
         game.level.balls.push({
-          x: sp.x - 16, y: sp.y, vx: sp.vx, vy: -40, r: sp.r, rot: 0,
+          x: sp.x - 16, y: sp.y, vx: sp.vx * (hardMode ? 1.18 : 0.82), vy: -40, r: sp.r, rot: 0,
           kind: sp.kind, age: 0, maxAge: sp.maxAge || 8,
         });
       }
@@ -2144,12 +2194,27 @@ function updatePlayer(dt) {
         if (c.juice) {
           sound.playJuice();
           haptic([12, 24, 14]);
-          if (game.hp < MAX_HP) game.hp = Math.min(MAX_HP, game.hp + 15);
-          spawnRing(c.x, c.y, 34, '#fb923c');
+          const prevHp = game.hp;
+          const isLowHp = prevHp <= 50;
+          const healAmount = isLowHp ? (isHardMode() ? 25 : 35) : (isHardMode() ? 10 : 15);
+          if (prevHp < MAX_HP) {
+            game.hp = Math.min(MAX_HP, prevHp + healAmount);
+          }
+          const gainedHp = Math.round(game.hp - prevHp);
+          spawnRing(c.x, c.y, 34, gainedHp > 0 ? '#4ade80' : '#fb923c');
           spawnParticles(c.x, c.y, 14, {
-            colors: ['#ff9f1c', '#fb923c', '#fde047', '#fff7ed'], minSpeed: 70, maxSpeed: 230, lift: 85, size: 5.5, shape: 'circle', life: 0.48,
+            colors: gainedHp > 0 ? ['#4ade80', '#86efac', '#ff9f1c', '#fde047'] : ['#ff9f1c', '#fb923c', '#fde047', '#fff7ed'],
+            minSpeed: 70, maxSpeed: 230, lift: 85, size: 5.5, shape: 'circle', life: 0.48,
           });
-          spawnCallout(c.x, c.y - 22, 'JUICE! +5', '#ff9f1c', 26);
+          if (gainedHp > 0) {
+            spawnCallout(c.x, c.y - 22, `JUICE! +${gainedHp} HP`, '#4ade80', 26);
+            hudHealthWrap.classList.remove('heal-flash');
+            void hudHealthWrap.offsetWidth;
+            hudHealthWrap.classList.add('heal-flash');
+            updateHud();
+          } else {
+            spawnCallout(c.x, c.y - 22, 'JUICE! +5', '#ff9f1c', 26);
+          }
         } else {
           sound.playCoin(c.big);
           haptic(8);
@@ -2171,7 +2236,7 @@ function updatePlayer(dt) {
         sound.playCheckpoint();
         spawnConfettiBurst(cp.x, cp.y - 68, 20);
         spawnCallout(cp.x, cp.y - 96, 'CHECKPOINT!', '#4ade80', 22);
-        game.hp = Math.min(MAX_HP, game.hp + 15);
+        game.hp = Math.min(MAX_HP, game.hp + (isHardMode() ? 10 : 20));
       }
     }
   }
@@ -2195,7 +2260,9 @@ function updatePlayer(dt) {
       respawnAtCheckpoint();
       spawnCallout(p.x + p.w * 0.5, p.y - 48, 'SAFE POP! TRY AGAIN', '#4ade80', 20);
     } else {
-      const pitDmg = (game.mode === 'city' && game.levelIndex <= 1) ? 18 : 34;
+      const pitDmg = isHardMode()
+        ? 45
+        : ((game.mode === 'city' && game.levelIndex <= 1) ? 15 : 22);
       sound.playFall();
       game.falls++;
       save.totalFalls++;
@@ -2980,6 +3047,7 @@ function handleImportSaveFile(file) {
       updateAudioIcons();
       updateQualityUI();
       updateSpeedUI();
+      updateDifficultyUI();
       updateCursedUI();
       updateCoinDisplays();
       updateProgressBadges();
@@ -3278,6 +3346,7 @@ async function onCloudMerge() {
   updateAudioIcons();
   updateQualityUI();
   updateSpeedUI();
+  updateDifficultyUI();
   updateCursedUI();
   updateProgressBadges();
   updateCloudUI(cloud.getState());
@@ -3489,12 +3558,23 @@ document.querySelectorAll('[data-speed-preset]').forEach((btn) => {
   });
 });
 
+// Difficulty Level Controls (HUD toggle + Title & Pause Easy/Hard buttons)
+document.getElementById('btn-hud-diff')?.addEventListener('click', toggleDifficulty);
+document.querySelectorAll('[data-difficulty-btn]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    setDifficulty(btn.dataset.difficultyBtn);
+  });
+});
+
 // Boot! (No localStorage — show Login / Play as Guest gate immediately!)
 ensureDailyQuests(save);
 checkLegendMilestone();
 updateAudioIcons();
 updateQualityUI();
 updateSpeedUI();
+updateDifficultyUI();
 updateCursedUI();
 updateCoinDisplays();
 updateProgressBadges();

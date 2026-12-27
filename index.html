@@ -68,6 +68,7 @@
           <span class="coin-dot" aria-hidden="true"></span>
           <span id="hud-coins-text">0</span>
         </div>
+        <button class="hud-pill diff-btn" id="btn-hud-diff" type="button" title="Toggle Difficulty (EASY / HARD)">EASY</button>
         <button class="hud-pill speed-btn" id="btn-hud-speed" type="button" title="Cycle Player Speed (0.7× / 0.85× / 1.0× / 1.2× / 1.4×)">1.0×</button>
         <button class="hud-pill gfx-btn" id="btn-hud-gfx" type="button" title="Cycle Graphics Quality (LOW / MED / HIGH)">HIGH</button>
         <button class="icon-btn" id="btn-mute" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
@@ -174,6 +175,12 @@
               <button class="chip chip-active" data-quick-mode="city" type="button">City Run</button>
               <button class="chip" data-quick-mode="endless" type="button">Endless Chaos</button>
               <button class="chip" data-quick-mode="timetrial" type="button">Time Trial</button>
+            </div>
+
+            <div class="difficulty-quick-row" role="group" aria-label="Difficulty level">
+              <span class="diff-quick-label">Difficulty:</span>
+              <button class="chip chip-diff chip-active" data-difficulty-btn="easy" type="button" title="Low difficulty: gentler hazards & less damage">Easy</button>
+              <button class="chip chip-diff" data-difficulty-btn="hard" type="button" title="High difficulty: faster hazards & heavy damage">Hard</button>
             </div>
 
             <button class="cursed-pill" id="btn-toggle-cursed" type="button" title="Toggle daily Cursed City modifier for 1.5x coins!">
@@ -366,7 +373,7 @@
           </div>
         </div>
 
-        <p class="intro-tip">Health Rule: Start with <strong>100 HP</strong>. Hits &amp; pit falls drain HP — at <strong>0 HP = Wipeout!</strong> (1PX clutch = hero!)</p>
+        <p class="intro-tip">Health Rule: Start with <strong>100 HP</strong>. Hits &amp; pit falls drain HP — at <strong>0 HP = Wipeout!</strong> Grab <strong>Juice</strong> when low HP to heal!</p>
 
         <div class="intro-actions">
           <button class="btn btn-primary" id="btn-intro-start" type="button">CHALO, PLAY!</button>
@@ -440,6 +447,14 @@
               <button class="mini-tab" data-speed-preset="1.0" type="button">Normal</button>
               <button class="mini-tab" data-speed-preset="1.35" type="button">Fast</button>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-row compact-diff-row" aria-label="Difficulty level">
+          <span class="settings-label">Difficulty</span>
+          <div class="quality-seg">
+            <button class="mini-tab" data-difficulty-btn="easy" type="button">EASY</button>
+            <button class="mini-tab" data-difficulty-btn="hard" type="button">HARD</button>
           </div>
         </div>
 
@@ -666,6 +681,11 @@
           <div class="credits-block credits-thanks">
             <div class="credits-role">Special Thanks</div>
             <div class="credits-note">Everyone who slipped on a banana peel and still made it to the end.</div>
+          </div>
+
+          <div class="credits-block">
+            <div class="credits-role">Senior Tester</div>
+            <div class="credits-name">Snazzy Zone</div>
           </div>
 
           <div class="credits-end-card">

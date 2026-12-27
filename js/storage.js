@@ -6,6 +6,10 @@ export function clampPlayerSpeed(v) {
   return Math.max(0.6, Math.min(1.5, Math.round(n * 20) / 20));
 }
 
+export function normalizeDifficulty(v) {
+  return v === 'hard' ? 'hard' : 'easy';
+}
+
 export function detectDefaultQuality() {
   try {
     const cores = navigator.hardwareConcurrency || 4;
@@ -46,6 +50,7 @@ const DEFAULT_SAVE = {
   introSeen: false,
   demoDone: false,     // whether new-player interactive demo has been completed or skipped
   playerSpeed: 1.0,    // 0.6x .. 1.5x user-controlled run speed multiplier
+  difficulty: 'easy',  // 'easy' | 'hard'
   quality: null,       // null => auto-detect on first load
 };
 
@@ -118,6 +123,7 @@ export function sanitizeImportedSave(rawJson) {
     introSeen: Boolean(src.introSeen),
     demoDone: Boolean(src.demoDone),
     playerSpeed: clampPlayerSpeed(src.playerSpeed),
+    difficulty: normalizeDifficulty(src.difficulty),
     quality: q,
   };
 }

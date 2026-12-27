@@ -188,6 +188,17 @@ body {
   to { transform: scale(1.05); }
 }
 
+.health-pill.heal-flash {
+  background: #dcfce7;
+  animation: pulseHeal 0.45s ease-out;
+}
+
+@keyframes pulseHeal {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.35), 0 3px 0 var(--ink); }
+  100% { transform: scale(1); }
+}
+
 .progress-pill {
   padding: 6px 13px;
   min-width: 196px;
@@ -2018,10 +2029,62 @@ kbd {
   #screen-pause .compact-speed-row { grid-row: 4; margin: 0; padding: 4px 9px; gap: 6px; }
   #screen-pause .speed-controls-wrap { gap: 3px; }
   #screen-pause #pause-speed-slider { height: 14px; }
-  #screen-pause .compact-gfx-row { grid-row: 5; padding: 4px 9px; }
-  #screen-pause .pause-backup-tucked { grid-row: 6; padding: 5px 8px; }
+  #screen-pause .compact-diff-row { grid-row: 5; margin: 0; padding: 4px 9px; }
+  #screen-pause .compact-gfx-row { grid-row: 6; margin: 0; padding: 4px 9px; }
+  #screen-pause .pause-backup-tucked { grid-row: 7; padding: 5px 8px; }
+  #screen-pause #btn-pause-menu { grid-row: 7; }
   #screen-pause .cloud-status-line,
   #screen-pause .save-backup-note { font-size: 0.65rem; margin-top: 3px; }
+}
+
+/* Difficulty Level Controls (Easy / Hard) */
+.diff-btn {
+  background: #dcfce7;
+  color: #166534;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+.diff-btn:hover {
+  transform: translateY(-1px);
+}
+.diff-btn.hard {
+  background: #ffe4e6;
+  color: #be123c;
+}
+.difficulty-quick-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 253, 248, 0.85);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 6px 3px 10px;
+  pointer-events: auto;
+}
+.diff-quick-label {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.chip-diff {
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+.chip-diff.chip-active[data-difficulty-btn="easy"] {
+  background: #22c55e;
+  color: #fff;
+}
+.chip-diff.chip-active[data-difficulty-btn="hard"] {
+  background: #ef4444;
+  color: #fff;
+}
+.compact-diff-row {
+  margin-bottom: 8px;
 }
 
 /* ==================== OWNER / ADMIN BADGE & PANEL ==================== */
