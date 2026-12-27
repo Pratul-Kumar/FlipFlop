@@ -2,7 +2,7 @@
 
 > **Wobble. Fall. Get back up. Become a legend.**
 
-A colorful, slapstick physics obstacle-course browser game built with vanilla HTML5 Canvas, ES modules, CSS, and procedural Web Audio API sound effects. Designed to play smoothly on both desktop and mobile browsers and deploy straight to Vercel with zero build step.
+A colorful, slapstick physics obstacle-course browser game built with vanilla HTML5 Canvas, ES modules, CSS, and procedural Web Audio API sound effects. Designed to play smoothly on both desktop and mobile browsers, sync saves with Firebase Cloud Save, and deploy straight to Firebase Hosting with zero build step.
 
 ## Features
 
@@ -32,12 +32,21 @@ python3 -m http.server 4173
 
 Then open `http://localhost:4173`.
 
-## Deploy to Vercel
+## Deploy to Firebase Hosting
 
-No build step is needed (`vercel.json` is already included):
+This game is configured for **Firebase Hosting** (`firebase.json`, `.firebaserc`, `firestore.rules`) targeting project **`flipflop-fe996`**, with zero build step.
 
+### 1. One-time Firebase Console setup
+1. Open the [Firebase Console](https://console.firebase.google.com/project/flipflop-fe996).
+2. **Authentication → Sign-in method → Google** → Enable & save.
+3. **Authentication → Settings → Authorized domains** → ensure `flipflop-fe996.web.app`, `flipflop-fe996.firebaseapp.com`, and any custom/preview domain (e.g. `pratul-kumar.github.io`) are listed.
+4. **Build → Firestore Database → Create database** (production mode).
+
+### 2. Deploy site + security rules
 ```bash
-npx vercel
+npx firebase-tools login
+npx firebase-tools deploy
 ```
 
-Or connect the GitHub repository directly in the Vercel dashboard with the default static preset.
+Live URL after deploy: `https://flipflop-fe996.web.app` (and `https://flipflop-fe996.firebaseapp.com`).
+

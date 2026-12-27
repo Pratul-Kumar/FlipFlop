@@ -1260,5 +1260,35 @@ kbd {
 .records-actions {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
+
+.cloud-btn {
+  background: #e0f2fe;
+  color: #0369a1;
+  border-color: #0369a1;
+}
+
+.cloud-btn.synced {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #166534;
+}
+
+.cloud-btn.error {
+  background: #ffe4e6;
+  color: #be123c;
+  border-color: #be123c;
+}
+
+.cloud-status-line {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #0369a1;
+  margin-top: 2px;
+}
+
+.cloud-status-line.synced { color: #166534; }
+.cloud-status-line.error { color: #be123c; }
+
 

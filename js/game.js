@@ -21,6 +21,7 @@ import {
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
 import { renderWorld } from './renderer.js';
 import { GraphicsAssets } from './graphics.js';
+import { CloudSaveService } from './cloud.js';
 
 // Physics constants (tuned for comfortable, readable control — not overly fast!)
 const BASE_GRAVITY = 1650;
@@ -126,8 +127,13 @@ const screenWin = document.getElementById('screen-win');
 const screenFail = document.getElementById('screen-fail');
 const screenIntro = document.getElementById('screen-intro');
 
-// Save, Audio, Textures & Daily Curse
+// Save, Cloud Save, Audio, Textures & Daily Curse
 const save = loadSave();
+const cloud = new CloudSaveService();
+function saveLocalAndCloud(s) {
+  persistSave(s);
+  cloud.schedulePush(s);
+}
 const sound = new SoundEngine(save.sfxMuted, save.musicMuted);
 const dailyCurse = getDailyCursedModifier();
 const graphicsAssets = new GraphicsAssets(ctx);
@@ -263,7 +269,7 @@ function setQuality(q) {
   save.quality = q;
   perf.lowFpsStreak = 0;
   fpsSuggestToast.classList.add('hidden');
-  persistSave(save);
+  saveLocalAndCloud(save);
   resizeCanvas();
   updateQualityUI();
 }
@@ -1749,7 +1755,7 @@ function triggerWin() {
   const medal = getMedalForTime(game.level, game.elapsed);
   if (medal === 'gold' && game.mode === 'timetrial') save.coins += 20;
 
-  persistSave(save);
+  saveLocalAndCloud(save);
   updateCoinDisplays();
 
   const verdict = game.hp <= 24
@@ -1800,7 +1806,7 @@ function triggerFail() {
     save.endlessBest = game.distance;
     isRecord = true;
   }
-  persistSave(save);
+  saveLocalAndCloud(save);
   updateCoinDisplays();
 
   const stat1Label = game.mode === 'endless' ? 'DISTANCE' : 'PROGRESS';
@@ -2254,7 +2260,7 @@ function toggleSfx() {
   sound.setSfxMuted(save.sfxMuted);
   sound.unlock(true);
   if (!save.sfxMuted) sound.playClick();
-  persistSave(save);
+  saveLocalAndCloud(save);
   updateAudioIcons();
 }
 
@@ -2265,7 +2271,7 @@ function toggleMusic() {
   if (!save.musicMuted) {
     sound.startMusic(true);
   }
-  persistSave(save);
+  saveLocalAndCloud(save);
   updateAudioIcons();
 }
 
@@ -2306,7 +2312,7 @@ function handleImportSaveFile(file) {
     try {
       const cleaned = sanitizeImportedSave(String(reader.result || ''));
       Object.assign(save, cleaned);
-      persistSave(save);
+      saveLocalAndCloud(save);
       sound.setSfxMuted(save.sfxMuted);
       sound.setMusicMuted(save.musicMuted);
       updateAudioIcons();
@@ -2357,7 +2363,7 @@ document.getElementById('btn-toggle-cursed').addEventListener('click', () => {
   sound.unlock();
   sound.playClick();
   save.cursedEnabled = !save.cursedEnabled;
-  persistSave(save);
+  saveLocalAndCloud(save);
   updateCursedUI();
 });
 
@@ -2418,7 +2424,7 @@ document.getElementById('btn-outfit-action').addEventListener('click', () => {
     save.equippedOutfit = o.id;
     sound.playBuy();
   }
-  persistSave(save);
+  saveLocalAndCloud(save);
   renderWardrobeUI();
 });
 
@@ -2454,7 +2460,7 @@ function dismissIntro(goPlay = false) {
   sound.unlock();
   sound.playClick();
   save.introSeen = true;
-  persistSave(save);
+  saveLocalAndCloud(save);
   if (goPlay) {
     const nextLv = game.mode === 'endless' ? 0 : Math.min(LEVEL_META.length - 1, save.clearedLevels.length);
     startRun(game.mode, nextLv);
@@ -2469,11 +2475,80 @@ document.getElementById('btn-close-intro').addEventListener('click', () => dismi
 document.getElementById('btn-intro-menu').addEventListener('click', () => dismissIntro(false));
 document.getElementById('btn-intro-start').addEventListener('click', () => dismissIntro(true));
 
+// ==================== FIREBASE CLOUD SAVE UI ====================
+function updateCloudUI(st) {
+  const signedIn = Boolean(st.user);
+  const statusClass = st.status === 'synced' ? 'synced' : (st.status === 'error' ? 'error' : '');
+  const label = signedIn ? `${st.user.name}: ${st.message}` : st.message;
+
+  ['modes-cloud-status', 'pause-cloud-status'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = label;
+    el.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
+  });
+
+  [
+    ['btn-modes-cloud-signin', 'btn-modes-cloud-sync', 'btn-modes-cloud-signout'],
+    ['btn-pause-cloud-signin', 'btn-pause-cloud-sync', 'btn-pause-cloud-signout'],
+  ].forEach(([inId, syncId, outId]) => {
+    const bIn = document.getElementById(inId);
+    const bSync = document.getElementById(syncId);
+    const bOut = document.getElementById(outId);
+    if (bIn) bIn.classList.toggle('hidden', signedIn);
+    if (bSync) {
+      bSync.classList.toggle('hidden', !signedIn);
+      bSync.classList.toggle('synced', st.status === 'synced');
+      bSync.classList.toggle('error', st.status === 'error');
+    }
+    if (bOut) bOut.classList.toggle('hidden', !signedIn);
+  });
+}
+
+async function onCloudMerge() {
+  const merged = await cloud.pullAndMerge(save);
+  if (!merged) return;
+  Object.assign(save, merged);
+  persistSave(save);
+  updateCoinDisplays();
+  updateAudioIcons();
+  updateQualityUI();
+  updateCursedUI();
+  if (game.screen === 'modes') renderModesUI();
+  if (game.screen === 'wardrobe') renderWardrobeUI();
+}
+
+cloud.onChange = updateCloudUI;
+['btn-modes-cloud-signin', 'btn-pause-cloud-signin'].forEach((id) => {
+  document.getElementById(id).addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    cloud.signInWithGoogle(onCloudMerge);
+  });
+});
+['btn-modes-cloud-sync', 'btn-pause-cloud-sync'].forEach((id) => {
+  document.getElementById(id).addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    onCloudMerge();
+  });
+});
+['btn-modes-cloud-signout', 'btn-pause-cloud-signout'].forEach((id) => {
+  document.getElementById(id).addEventListener('click', () => {
+    sound.unlock();
+    sound.playClick();
+    cloud.signOut();
+  });
+});
+
 // Boot!
 updateAudioIcons();
 updateQualityUI();
 updateCursedUI();
 updateCoinDisplays();
+updateCloudUI(cloud.getState());
 loadDemoScene();
 setScreen(save.introSeen ? 'title' : 'intro');
 startMainLoop();
+// Initialize Firebase lazily in the background so frame 1 is never delayed
+setTimeout(() => { cloud.init(onCloudMerge); }, 250);

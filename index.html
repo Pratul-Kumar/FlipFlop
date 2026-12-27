@@ -233,11 +233,15 @@
 
         <div class="records-strip" aria-label="Your saved records">
           <div class="records-meta">
-            <span id="modes-records-text">Saved locally in this browser</span>
+            <div id="modes-records-text">Saved locally in this browser</div>
+            <div class="cloud-status-line" id="modes-cloud-status">Sign in to sync records across devices.</div>
           </div>
           <div class="records-actions">
-            <button class="mini-tab" id="btn-modes-export-save" type="button" title="Download backup JSON">Export Save</button>
-            <button class="mini-tab" id="btn-modes-import-save" type="button" title="Load backup JSON">Import Save</button>
+            <button class="mini-tab cloud-btn" id="btn-modes-cloud-signin" type="button">☁️ Cloud Sign-In</button>
+            <button class="mini-tab cloud-btn hidden" id="btn-modes-cloud-sync" type="button">Sync Now</button>
+            <button class="mini-tab hidden" id="btn-modes-cloud-signout" type="button">Sign Out</button>
+            <button class="mini-tab" id="btn-modes-export-save" type="button" title="Download backup JSON">Export</button>
+            <button class="mini-tab" id="btn-modes-import-save" type="button" title="Load backup JSON">Import</button>
           </div>
         </div>
       </div>
@@ -344,8 +348,14 @@
           </div>
         </div>
 
-        <div class="save-backup-box" aria-label="Save backup">
+        <div class="save-backup-box" aria-label="Save backup and cloud sync">
           <div class="save-backup-row">
+            <button class="mini-tab cloud-btn" id="btn-pause-cloud-signin" type="button">☁️ Cloud Sign-In</button>
+            <button class="mini-tab cloud-btn hidden" id="btn-pause-cloud-sync" type="button">Sync Now</button>
+            <button class="mini-tab hidden" id="btn-pause-cloud-signout" type="button">Sign Out</button>
+          </div>
+          <p class="cloud-status-line" id="pause-cloud-status">Sign in to sync records across devices.</p>
+          <div class="save-backup-row" style="margin-top:6px">
             <button class="mini-tab" id="btn-export-save" type="button">Export Save</button>
             <button class="mini-tab" id="btn-import-save" type="button">Import Save</button>
             <input type="file" id="input-import-save" accept=".json,application/json" hidden>

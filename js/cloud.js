@@ -1,0 +1,310 @@
+// Optional Firebase Cloud Save (Google Sign-In + Firestore sync + Analytics)
+// Loads the official Firebase modular SDK dynamically so the game still boots
+// instantaneously and error-free offline or if blocked by an adblocker.
+
+const FIREBASE_VERSION = '11.1.0';
+const CDN_BASE = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
+
+export const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyBUx8uj4idhPzGh2sbZNFDPFBsIKmz-ftg',
+  authDomain: 'flipflop-fe996.firebaseapp.com',
+  projectId: 'flipflop-fe996',
+  storageBucket: 'flipflop-fe996.firebasestorage.app',
+  messagingSenderId: '858240252374',
+  appId: '1:858240252374:web:82b67dbc070b03e85e4c77',
+  measurementId: 'G-LV3M5M6DVG',
+};
+
+/**
+ * Merge local & cloud saves without losing progress from either device.
+ */
+export function mergeSaves(local, remote) {
+  if (!remote || typeof remote !== 'object') return structuredClone(local);
+
+  const ownedOutfits = Array.from(new Set([
+    'classic',
+    ...(Array.isArray(local.ownedOutfits) ? local.ownedOutfits : []),
+    ...(Array.isArray(remote.ownedOutfits) ? remote.ownedOutfits : []),
+  ].filter((id) => typeof id === 'string')));
+
+  const equippedOutfit = ownedOutfits.includes(local.equippedOutfit)
+    ? local.equippedOutfit
+    : (ownedOutfits.includes(remote.equippedOutfit) ? remote.equippedOutfit : 'classic');
+
+  const clearedLevels = Array.from(new Set([
+    ...(Array.isArray(local.clearedLevels) ? local.clearedLevels : []),
+    ...(Array.isArray(remote.clearedLevels) ? remote.clearedLevels : []),
+  ].filter((n) => Number.isInteger(n) && n >= 0))).sort((a, b) => a - b);
+
+  // Keep fastest best time (and matching ghost replay!) per level
+  const bestTimes = { ...(remote.bestTimes || {}) };
+  const ghosts = { ...(remote.ghosts || {}) };
+  for (const [k, localTime] of Object.entries(local.bestTimes || {})) {
+    const rt = Number(bestTimes[k]);
+    const lt = Number(localTime);
+    if (Number.isFinite(lt) && lt > 0 && (!Number.isFinite(rt) || rt <= 0 || lt <= rt)) {
+      bestTimes[k] = lt;
+      if (local.ghosts && Array.isArray(local.ghosts[k]) && local.ghosts[k].length) {
+        ghosts[k] = local.ghosts[k];
+      }
+    }
+  }
+
+  // Keep highest star rating per level
+  const levelStars = { ...(remote.levelStars || {}) };
+  for (const [k, ls] of Object.entries(local.levelStars || {})) {
+    const rs = Number(levelStars[k]) || 0;
+    const ln = Number(ls) || 0;
+    if (ln > rs) levelStars[k] = ln;
+  }
+
+  // Merge unique tombstones (capped at 10 per level)
+  const tombstones = {};
+  const tombKeys = new Set([
+    ...Object.keys(local.tombstones || {}),
+    ...Object.keys(remote.tombstones || {}),
+  ]);
+  for (const k of tombKeys) {
+    const seen = new Set();
+    const list = [];
+    for (const item of [...(remote.tombstones?.[k] || []), ...(local.tombstones?.[k] || [])]) {
+      if (!item || typeof item !== 'object') continue;
+      const sig = `${item.x}|${item.y}|${item.text}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      list.push({ x: Number(item.x) || 0, y: Number(item.y) || 0, text: String(item.text || '') });
+    }
+    tombstones[k] = list.slice(-10);
+  }
+
+  const maxNum = (a, b) => Math.max(Number(a) || 0, Number(b) || 0);
+
+  return {
+    ...structuredClone(local),
+    coins: maxNum(local.coins, remote.coins),
+    ownedOutfits,
+    equippedOutfit,
+    clearedLevels,
+    bestTimes,
+    levelStars,
+    ghosts,
+    tombstones,
+    endlessBest: maxNum(local.endlessBest, remote.endlessBest),
+    totalBonks: maxNum(local.totalBonks, remote.totalBonks),
+    totalSlips: maxNum(local.totalSlips, remote.totalSlips),
+    totalFalls: maxNum(local.totalFalls, remote.totalFalls),
+    totalClout: maxNum(local.totalClout, remote.totalClout),
+    introSeen: Boolean(local.introSeen || remote.introSeen),
+  };
+}
+
+function friendlyAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/popup-closed-by-user') return 'Sign-in popup closed.';
+  if (code === 'auth/unauthorized-domain') return 'Add this domain in Firebase Auth → Authorized domains.';
+  if (code === 'auth/operation-not-allowed') return 'Enable Google Sign-In in Firebase Console → Authentication.';
+  if (code === 'auth/network-request-failed') return 'Network error — check connection.';
+  if (code === 'permission-denied') return 'Firestore rules blocked access — deploy firestore.rules.';
+  if (code === 'not-found' || code === 'failed-precondition') return 'Enable Cloud Firestore in Firebase Console.';
+  return err?.message ? String(err.message).slice(0, 80) : 'Cloud sync unavailable.';
+}
+
+export class CloudSaveService {
+  constructor() {
+    this.ready = false;
+    this.initPromise = null;
+    this.app = null;
+    this.auth = null;
+    this.db = null;
+    this.authApi = null;
+    this.dbApi = null;
+    this.user = null;
+    this.syncTimer = null;
+    this.status = 'idle'; // idle | loading | synced | syncing | error
+    this.message = 'Sign in to sync records across devices.';
+    this.onChange = null;
+  }
+
+  _emit() {
+    if (typeof this.onChange === 'function') this.onChange(this.getState());
+  }
+
+  getState() {
+    return {
+      ready: this.ready,
+      user: this.user ? {
+        uid: this.user.uid,
+        name: this.user.displayName || (this.user.email ? this.user.email.split('@')[0] : 'Player'),
+        email: this.user.email || '',
+      } : null,
+      status: this.status,
+      message: this.message,
+    };
+  }
+
+  async init(onAuthSaveMerge) {
+    if (this.ready) return true;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      try {
+        const [appMod, authMod, fsMod, analyticsMod] = await Promise.all([
+          import(`${CDN_BASE}/firebase-app.js`),
+          import(`${CDN_BASE}/firebase-auth.js`),
+          import(`${CDN_BASE}/firebase-firestore.js`),
+          import(`${CDN_BASE}/firebase-analytics.js`).catch(() => null),
+        ]);
+
+        this.app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
+        this.auth = authMod.getAuth(this.app);
+        this.db = fsMod.getFirestore(this.app);
+        this.authApi = authMod;
+        this.dbApi = fsMod;
+        this.ready = true;
+
+        // Safe optional Analytics (silently skipped if unsupported or blocked)
+        if (analyticsMod && typeof analyticsMod.isSupported === 'function') {
+          analyticsMod.isSupported().then((ok) => {
+            if (ok) analyticsMod.getAnalytics(this.app);
+          }).catch(() => {});
+        }
+
+        authMod.onAuthStateChanged(this.auth, async (u) => {
+          this.user = u || null;
+          if (u) {
+            this.status = 'syncing';
+            this.message = 'Syncing cloud save...';
+            this._emit();
+            if (typeof onAuthSaveMerge === 'function') {
+              await onAuthSaveMerge();
+            }
+          } else {
+            this.status = 'idle';
+            this.message = 'Sign in to sync records across devices.';
+            this._emit();
+          }
+        });
+
+        this._emit();
+        return true;
+      } catch (err) {
+        this.ready = false;
+        this.status = 'error';
+        this.message = 'Offline or Firebase blocked — local save still works!';
+        this.initPromise = null;
+        this._emit();
+        return false;
+      }
+    })();
+
+    return this.initPromise;
+  }
+
+  async signInWithGoogle(onAuthSaveMerge) {
+    this.status = 'loading';
+    this.message = 'Opening Google sign-in...';
+    this._emit();
+
+    const ok = await this.init(onAuthSaveMerge);
+    if (!ok) return false;
+
+    try {
+      const provider = new this.authApi.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await this.authApi.signInWithPopup(this.auth, provider);
+      } catch (popupErr) {
+        if (popupErr?.code === 'auth/popup-blocked') {
+          await this.authApi.signInWithRedirect(this.auth, provider);
+        } else {
+          throw popupErr;
+        }
+      }
+      return true;
+    } catch (err) {
+      this.status = 'error';
+      this.message = friendlyAuthError(err);
+      this._emit();
+      return false;
+    }
+  }
+
+  async signOut() {
+    if (!this.ready || !this.auth) return;
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+    try {
+      await this.authApi.signOut(this.auth);
+    } catch {
+      // Ignore sign-out errors
+    }
+    this.user = null;
+    this.status = 'idle';
+    this.message = 'Signed out — local save active.';
+    this._emit();
+  }
+
+  async pullAndMerge(localSave) {
+    if (!this.ready || !this.user) return null;
+    this.status = 'syncing';
+    this.message = 'Syncing with cloud...';
+    this._emit();
+    try {
+      const ref = this.dbApi.doc(this.db, 'users', this.user.uid);
+      const snap = await this.dbApi.getDoc(ref);
+      const remoteData = snap.exists() ? snap.data()?.save : null;
+      const merged = remoteData ? mergeSaves(localSave, remoteData) : structuredClone(localSave);
+      await this.dbApi.setDoc(ref, {
+        save: merged,
+        updatedAt: this.dbApi.serverTimestamp(),
+        displayName: this.user.displayName || '',
+      }, { merge: true });
+      this.status = 'synced';
+      this.message = `Synced to cloud (${merged.coins} coins, ${merged.clearedLevels.length} lvls)!`;
+      this._emit();
+      return merged;
+    } catch (err) {
+      this.status = 'error';
+      this.message = friendlyAuthError(err);
+      this._emit();
+      return null;
+    }
+  }
+
+  schedulePush(save) {
+    if (!this.ready || !this.user) return;
+    if (this.syncTimer) clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null;
+      this.pushSave(save);
+    }, 1200);
+  }
+
+  async pushSave(save) {
+    if (!this.ready || !this.user) return false;
+    this.status = 'syncing';
+    this.message = 'Saving to cloud...';
+    this._emit();
+    try {
+      const ref = this.dbApi.doc(this.db, 'users', this.user.uid);
+      // Trim ghosts lightly if payload ever gets large
+      const payload = structuredClone(save);
+      await this.dbApi.setDoc(ref, {
+        save: payload,
+        updatedAt: this.dbApi.serverTimestamp(),
+        displayName: this.user.displayName || '',
+      }, { merge: true });
+      this.status = 'synced';
+      this.message = 'Cloud saved just now!';
+      this._emit();
+      return true;
+    } catch (err) {
+      this.status = 'error';
+      this.message = friendlyAuthError(err);
+      this._emit();
+      return false;
+    }
+  }
+}
