@@ -3185,10 +3185,24 @@ function updateCloudUI(st) {
     el.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
   });
   if (gateCloudStatus) {
-    gateCloudStatus.textContent = signedIn
-      ? `Signed in as ${st.user.name}! Loading game...`
-      : (st.status === 'idle' ? 'New players get a quick playable demo first!' : st.message);
+    if (signedIn) {
+      gateCloudStatus.textContent = st.status === 'synced'
+        ? `Signed in as ${st.user.name} (${save.coins} coins, ${save.clearedLevels.length} lvls). Tap Continue!`
+        : (st.status === 'error' ? st.message : `Signed in as ${st.user.name}! Loading cloud save...`);
+    } else {
+      gateCloudStatus.textContent = st.status === 'idle' ? 'New players get a quick playable demo first!' : st.message;
+    }
     gateCloudStatus.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
+  }
+  const btnGateLogin = document.getElementById('btn-gate-login');
+  if (btnGateLogin) {
+    btnGateLogin.textContent = signedIn
+      ? (st.isAdmin ? `👑 CONTINUE AS OWNER` : `☁️ CONTINUE AS ${st.user.name.toUpperCase()}`)
+      : '☁️ LOGIN WITH GOOGLE';
+  }
+  const btnGateSignout = document.getElementById('btn-gate-signout');
+  if (btnGateSignout) {
+    btnGateSignout.classList.toggle('hidden', !signedIn);
   }
   if (btnTitleAuth) {
     btnTitleAuth.textContent = signedIn ? (st.isAdmin ? '👑 OWNER' : st.user.name) : 'GUEST';
@@ -3221,9 +3235,10 @@ function updateCloudUI(st) {
     if (bOut) bOut.classList.toggle('hidden', !signedIn);
   });
 
-  // Note: Wait for onCloudMerge() before leaving the auth screen so returning users
-  // never bounce into the Demo before their Cloud Save finishes loading.
+  // Never auto-close #screen-auth-gate when Firebase restores a session in the background!
 }
+
+let pendingGateLogin = false;
 
 function isReturningPlayer() {
   return Boolean(
@@ -3239,10 +3254,18 @@ function isReturningPlayer() {
   );
 }
 
+function enterFromAuthGateAsSignedIn() {
+  pendingGateLogin = false;
+  game.authMode = 'cloud';
+  if (isReturningPlayer()) setScreen('title');
+  else startDemo();
+}
+
 async function onCloudMerge() {
   const merged = await cloud.pullAndMerge(save);
   if (!merged) {
-    if (cloud.user && game.screen === 'auth') {
+    if (pendingGateLogin && cloud.user && game.screen === 'auth') {
+      pendingGateLogin = false;
       game.authMode = 'cloud';
       setScreen('title');
     }
@@ -3257,18 +3280,19 @@ async function onCloudMerge() {
   updateSpeedUI();
   updateCursedUI();
   updateProgressBadges();
+  updateCloudUI(cloud.getState());
   if (game.screen === 'modes') renderModesUI();
   if (game.screen === 'wardrobe') renderWardrobeUI();
   if (game.screen === 'quests') renderQuestsUI();
   if (game.screen === 'trophies') renderTrophiesUI();
-  if (game.screen === 'auth') {
-    game.authMode = 'cloud';
-    if (isReturningPlayer()) setScreen('title');
-    else startDemo();
+  // Only leave #screen-auth-gate if the user EXPLICITLY tapped Login/Continue!
+  if (pendingGateLogin && game.screen === 'auth') {
+    enterFromAuthGateAsSignedIn();
   }
 }
 
 async function handleSignOut() {
+  pendingGateLogin = false;
   sound.unlock();
   sound.playClick();
   await cloud.signOut();
@@ -3293,17 +3317,34 @@ cloud.onChange = updateCloudUI;
     onCloudMerge();
   });
 });
-['btn-modes-cloud-signout', 'btn-pause-cloud-signout', 'btn-title-signout'].forEach((id) => {
+['btn-modes-cloud-signout', 'btn-pause-cloud-signout', 'btn-title-signout', 'btn-gate-signout'].forEach((id) => {
   document.getElementById(id)?.addEventListener('click', handleSignOut);
 });
 
-// Entry Gate: Login or Play as Guest (zero localStorage!)
-document.getElementById('btn-gate-login').addEventListener('click', () => {
+// Entry Gate: Login / Continue or Play as Guest (zero localStorage!)
+document.getElementById('btn-gate-login').addEventListener('click', async () => {
   sound.unlock();
   sound.playClick();
-  cloud.signInWithGoogle(onCloudMerge);
+  if (cloud.user) {
+    // Already signed in: ensure save is merged, then go straight to Title (no demo for returning users!)
+    pendingGateLogin = true;
+    if (cloud.status === 'synced') {
+      enterFromAuthGateAsSignedIn();
+    } else if (cloud.status === 'error') {
+      pendingGateLogin = false;
+      game.authMode = 'cloud';
+      setScreen('title');
+    } else {
+      await onCloudMerge();
+    }
+    return;
+  }
+  pendingGateLogin = true;
+  const ok = await cloud.signInWithGoogle(onCloudMerge);
+  if (!ok) pendingGateLogin = false;
 });
 document.getElementById('btn-gate-guest').addEventListener('click', () => {
+  pendingGateLogin = false;
   sound.unlock();
   sound.playClick();
   game.authMode = 'guest';
