@@ -169,7 +169,29 @@ export const OUTFITS = [
     accent: '#ef4444',
     hat: 'ninja',
   },
+  {
+    id: 'legend',
+    name: 'City Legend',
+    desc: 'Earned by clearing all 5 courses OR hitting 500m in Endless Chaos!',
+    price: 0,
+    milestone: true,
+    milestoneHint: 'Clear 5 levels or 500m Endless',
+    emoji: '🌟',
+    body: '#4f46e5',
+    belly: '#fde047',
+    head: '#fef08a',
+    limb: '#4338ca',
+    shoe: '#facc15',
+    strap: '#ffffff',
+    accent: '#fde047',
+    hat: 'legendcrown',
+    cape: '#fde047',
+  },
 ];
+
+export function isPaidOutfit(outfit) {
+  return !outfit.milestone && outfit.price > 0;
+}
 
 export function getOutfitById(id) {
   return OUTFITS.find((o) => o.id === id) || OUTFITS[0];

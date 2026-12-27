@@ -77,6 +77,48 @@ export function mergeSaves(local, remote) {
     tombstones[k] = list.slice(-10);
   }
 
+  // Merge City Run 3-star progress & best coin counts per level
+  const levelCityStars = { ...(remote.levelCityStars || {}) };
+  for (const [k, ls] of Object.entries(local.levelCityStars || {})) {
+    const rs = Number(levelCityStars[k]) || 0;
+    const ln = Number(ls) || 0;
+    if (ln > rs) levelCityStars[k] = Math.min(3, ln);
+  }
+  const levelBestCoins = { ...(remote.levelBestCoins || {}) };
+  for (const [k, lc] of Object.entries(local.levelBestCoins || {})) {
+    const rc = Number(levelBestCoins[k]) || 0;
+    const ln = Number(lc) || 0;
+    if (ln > rc) levelBestCoins[k] = ln;
+  }
+
+  // Merge achievements (union)
+  const achievements = Array.from(new Set([
+    ...(Array.isArray(local.achievements) ? local.achievements : []),
+    ...(Array.isArray(remote.achievements) ? remote.achievements : []),
+  ].filter((id) => typeof id === 'string')));
+
+  // Merge daily quests (if same date, keep max progress & claimed state; else newer date)
+  let dailyQuests = local.dailyQuests || remote.dailyQuests || null;
+  if (local.dailyQuests && remote.dailyQuests && local.dailyQuests.date && remote.dailyQuests.date) {
+    if (local.dailyQuests.date === remote.dailyQuests.date && Array.isArray(local.dailyQuests.quests) && Array.isArray(remote.dailyQuests.quests)) {
+      const rMap = new Map(remote.dailyQuests.quests.map((q) => [q.id, q]));
+      dailyQuests = {
+        date: local.dailyQuests.date,
+        quests: local.dailyQuests.quests.map((lq) => {
+          const rq = rMap.get(lq.id);
+          if (!rq) return lq;
+          return {
+            ...lq,
+            progress: Math.max(Number(lq.progress) || 0, Number(rq.progress) || 0),
+            claimed: Boolean(lq.claimed || rq.claimed),
+          };
+        }),
+      };
+    } else if (remote.dailyQuests.date > local.dailyQuests.date) {
+      dailyQuests = remote.dailyQuests;
+    }
+  }
+
   const maxNum = (a, b) => Math.max(Number(a) || 0, Number(b) || 0);
 
   return {
@@ -87,13 +129,18 @@ export function mergeSaves(local, remote) {
     clearedLevels,
     bestTimes,
     levelStars,
+    levelCityStars,
+    levelBestCoins,
     ghosts,
     tombstones,
+    achievements,
+    dailyQuests,
     endlessBest: maxNum(local.endlessBest, remote.endlessBest),
     totalBonks: maxNum(local.totalBonks, remote.totalBonks),
     totalSlips: maxNum(local.totalSlips, remote.totalSlips),
     totalFalls: maxNum(local.totalFalls, remote.totalFalls),
     totalClout: maxNum(local.totalClout, remote.totalClout),
+    totalPropHits: maxNum(local.totalPropHits, remote.totalPropHits),
     introSeen: Boolean(local.introSeen || remote.introSeen),
   };
 }

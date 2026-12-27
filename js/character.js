@@ -797,6 +797,30 @@ function drawOutfitHat(ctx, outfit, ink, time, facing, vx) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (outfit.hat === 'legendcrown') {
+    const bob = Math.sin(time * 6) * 2;
+    ctx.save();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -35 + bob, 14, 4.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.4;
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(-14, -16);
+    ctx.lineTo(-16, -29);
+    ctx.lineTo(-7, -23);
+    ctx.lineTo(0, -35);
+    ctx.lineTo(7, -23);
+    ctx.lineTo(16, -29);
+    ctx.lineTo(14, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    drawMiniStar(ctx, 0, -23, 5.2, '#ffffff', ink);
+    ctx.restore();
   }
 
   ctx.restore();

@@ -6,11 +6,15 @@ import {
   addTombstone,
   getMedalForTime,
   computeStarRating,
+  computeCityStars,
+  ensureDailyQuests,
+  getQuestDef,
+  ACHIEVEMENTS,
   formatTime,
   getDailyCursedModifier,
 } from './storage.js';
 import { SoundEngine } from './audio.js';
-import { OUTFITS, getOutfitById } from './outfits.js';
+import { OUTFITS, getOutfitById, isPaidOutfit } from './outfits.js';
 import {
   LEVEL_META,
   buildLevelData,
@@ -126,13 +130,24 @@ const screenPause = document.getElementById('screen-pause');
 const screenWin = document.getElementById('screen-win');
 const screenFail = document.getElementById('screen-fail');
 const screenIntro = document.getElementById('screen-intro');
+const screenQuests = document.getElementById('screen-quests');
+const screenTrophies = document.getElementById('screen-trophies');
+const achToast = document.getElementById('achievement-toast');
+const achToastEmoji = document.getElementById('ach-toast-emoji');
+const achToastTitle = document.getElementById('ach-toast-title');
+const rotateHint = document.getElementById('rotate-hint');
 
 // Save, Cloud Save, Audio, Textures & Daily Curse
 const save = loadSave();
+ensureDailyQuests(save);
 const cloud = new CloudSaveService();
 function saveLocalAndCloud(s) {
   persistSave(s);
   cloud.schedulePush(s);
+}
+function haptic(pattern) {
+  if (!save.hapticsEnabled) return;
+  try { navigator.vibrate?.(pattern); } catch { /* unsupported (e.g. iOS Safari) */ }
 }
 const sound = new SoundEngine(save.sfxMuted, save.musicMuted);
 const dailyCurse = getDailyCursedModifier();
@@ -185,8 +200,11 @@ const game = {
   hp: MAX_HP,
   runCoins: 0,
   runClout: 0,
+  runSlips: 0,
+  levelCoinTotal: 1,
   bonks: 0,
   falls: 0,
+  rotateDismissed: false,
   elapsed: 0,
   distance: 0,
   time: 0,
@@ -238,16 +256,23 @@ function getCombinedTombstones() {
 // ==================== INIT & RESIZE ====================
 function resizeCanvas() {
   const q = getQuality();
-  const maxDpr = q === 'low' ? 1.0 : q === 'medium' ? 1.25 : (window.innerWidth >= 1200 ? 1.0 : 1.35);
+  const maxDpr = q === 'low' ? (window.innerWidth >= 1200 ? 1.0 : 1.5) : (q === 'medium' ? 1.5 : 2.0);
   perf.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   game.viewportW = window.innerWidth;
   game.viewportH = window.innerHeight;
   canvas.width = Math.floor(game.viewportW * perf.dpr);
   canvas.height = Math.floor(game.viewportH * perf.dpr);
   ctx.setTransform(perf.dpr, 0, 0, perf.dpr, 0, 0);
+  updateRotateHint();
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
+
+function updateRotateHint() {
+  if (!rotateHint) return;
+  const isPortraitNarrow = window.innerWidth <= 560 && window.innerHeight > window.innerWidth;
+  rotateHint.classList.toggle('hidden', game.rotateDismissed || !isPortraitNarrow || game.screen !== 'playing');
+}
 
 function updateQualityUI() {
   const q = getQuality();
@@ -303,7 +328,7 @@ function updateAudioIcons() {
     musEl.innerHTML = musHtml;
     musEl.classList.toggle('is-muted', save.musicMuted);
     musEl.classList.toggle('is-on', !save.musicMuted);
-    musEl.title = save.musicMuted ? 'Music: OFF (click to turn ON)' : 'Music: ON (click to mute)';
+    musEl.title = save.musicMuted ? 'Music: OFF (click to turn ON)' : 'Music: ON (click to turn OFF)';
   }
   const pMus = document.getElementById('btn-pause-music');
   if (pMus) {
@@ -316,6 +341,12 @@ function updateAudioIcons() {
     pSfx.textContent = save.sfxMuted ? 'SFX: OFF' : 'SFX: ON';
     pSfx.classList.toggle('is-muted', save.sfxMuted);
     pSfx.classList.toggle('is-on', !save.sfxMuted);
+  }
+  const pHap = document.getElementById('btn-pause-haptics');
+  if (pHap) {
+    pHap.textContent = save.hapticsEnabled ? 'Vibe: ON' : 'Vibe: OFF';
+    pHap.classList.toggle('is-muted', !save.hapticsEnabled);
+    pHap.classList.toggle('is-on', save.hapticsEnabled);
   }
 }
 
@@ -382,6 +413,8 @@ function spawnRing(x, y, size = 28, color = '#fde047') {
 }
 
 function spawnCallout(x, y, text, color = '#fde047', size = 26) {
+  // Never spam floating reaction text over the Title screen hero or SAFE-ISH sign!
+  if (game.demoMode || game.screen === 'title') return;
   let sy = y;
   for (let i = 0; i < activeCallouts.length; i++) {
     const ex = activeCallouts[i];
@@ -446,6 +479,8 @@ function startRun(mode, levelIndex = 0) {
   game.hp = MAX_HP;
   game.runCoins = 0;
   game.runClout = 0;
+  game.runSlips = 0;
+  game.levelCoinTotal = Math.max(1, game.level.coins.reduce((sum, c) => sum + (c.big ? 5 : 1), 0));
   game.bonks = 0;
   game.falls = 0;
   game.elapsed = 0;
@@ -486,10 +521,16 @@ function setScreen(name) {
   screenWin.classList.toggle('hidden', name !== 'win');
   screenFail.classList.toggle('hidden', name !== 'fail');
   screenIntro.classList.toggle('hidden', name !== 'intro');
+  screenQuests.classList.toggle('hidden', name !== 'quests');
+  screenTrophies.classList.toggle('hidden', name !== 'trophies');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
+  updateRotateHint();
   if (name !== 'playing') {
     chaosToast.classList.add('hidden');
+  }
+  if (name === 'title') {
+    updateProgressBadges();
   }
   if (name === 'paused') {
     sound.stopMusic();
@@ -553,6 +594,163 @@ function updateHud() {
     hudProgressRunner.style.left = `${pct}%`;
     hudProgressText.textContent = `${Math.floor(pct)}%`;
     if (game.mode === 'timetrial') hudTimerText.textContent = formatTime(game.elapsed);
+  }
+}
+
+// ==================== DAILY QUESTS, TROPHIES & MILESTONE OUTFIT ====================
+let achToastTimerId = null;
+const achToastQueue = [];
+
+function showAchievementToast(ach) {
+  achToastQueue.push(ach);
+  if (achToastTimerId) return;
+  const pump = () => {
+    const next = achToastQueue.shift();
+    if (!next) {
+      achToastTimerId = null;
+      achToast.classList.add('hidden');
+      return;
+    }
+    achToastEmoji.textContent = next.emoji;
+    achToastTitle.textContent = `${next.title} (+${next.reward} coins)`;
+    achToast.classList.remove('hidden');
+    haptic(14);
+    achToastTimerId = setTimeout(pump, 3000);
+  };
+  pump();
+}
+
+function isLegendUnlocked() {
+  return save.clearedLevels.length >= LEVEL_META.length || save.endlessBest >= 500 || save.ownedOutfits.includes('legend');
+}
+
+function checkLegendMilestone() {
+  if ((save.clearedLevels.length >= LEVEL_META.length || save.endlessBest >= 500) && !save.ownedOutfits.includes('legend')) {
+    save.ownedOutfits.push('legend');
+    showAchievementToast({ emoji: '🌟', title: 'City Legend Outfit Unlocked!', reward: 0 });
+  }
+}
+
+function progressQuest(id, delta = 1, setMax = false) {
+  if (game.demoMode) return;
+  const dq = ensureDailyQuests(save);
+  const item = dq.quests.find((q) => q.id === id);
+  if (!item || item.claimed) return;
+  const def = getQuestDef(id);
+  const nextVal = setMax ? Math.max(item.progress, delta) : item.progress + delta;
+  item.progress = Math.min(def.target, nextVal);
+  updateProgressBadges();
+}
+
+function unlockAchievement(id) {
+  if (save.achievements.includes(id)) return false;
+  const ach = ACHIEVEMENTS.find((a) => a.id === id);
+  if (!ach) return false;
+  save.achievements.push(id);
+  save.coins += ach.reward;
+  updateCoinDisplays();
+  showAchievementToast(ach);
+  updateProgressBadges();
+  return true;
+}
+
+function checkAllAchievements(ctxInfo = {}) {
+  checkLegendMilestone();
+  if (ctxInfo.won) {
+    unlockAchievement('first_win');
+    if (ctxInfo.hp >= MAX_HP) unlockAchievement('no_damage');
+    if (ctxInfo.hp > 0 && ctxInfo.hp <= 24) unlockAchievement('one_px_hero');
+    if (save.clearedLevels.length >= LEVEL_META.length) unlockAchievement('city_champ');
+  }
+  if (save.totalFalls >= 10 || save.totalBonks >= 25) unlockAchievement('prof_failure');
+  if (game.runSlips >= 5) unlockAchievement('banana_magnet');
+  if (save.totalClout >= 500) unlockAchievement('clout_chaser');
+  if (save.totalPropHits >= 15) unlockAchievement('prop_bully');
+  if (save.endlessBest >= 500 || game.distance >= 500) unlockAchievement('endless_500');
+
+  let goldCount = 0;
+  for (const lv of LEVEL_META) {
+    if (getMedalForTime(lv, save.bestTimes[lv.id]) === 'gold') goldCount++;
+  }
+  if (goldCount >= 3) unlockAchievement('speed_demon');
+
+  let totalCityStars = 0;
+  for (const lv of LEVEL_META) {
+    totalCityStars += Math.min(3, Number(save.levelCityStars[lv.id]) || 0);
+  }
+  if (totalCityStars >= 10) unlockAchievement('star_collector');
+
+  const paidOutfits = OUTFITS.filter(isPaidOutfit);
+  if (paidOutfits.every((o) => save.ownedOutfits.includes(o.id))) unlockAchievement('full_wardrobe');
+}
+
+function updateProgressBadges() {
+  const dq = ensureDailyQuests(save);
+  const claimable = dq.quests.some((q) => !q.claimed && q.progress >= getQuestDef(q.id).target);
+  const dot = document.getElementById('quests-badge-dot');
+  if (dot) dot.classList.toggle('hidden', !claimable);
+  const cnt = document.getElementById('trophies-count');
+  if (cnt) cnt.textContent = `${save.achievements.length}/${ACHIEVEMENTS.length}`;
+}
+
+function renderQuestsUI() {
+  const dq = ensureDailyQuests(save);
+  document.getElementById('quests-date-sub').textContent = `Daily reset • ${dq.date} (offline seeded)`;
+  const list = document.getElementById('quest-list');
+  list.innerHTML = '';
+  for (const q of dq.quests) {
+    const def = getQuestDef(q.id);
+    const done = q.progress >= def.target;
+    const pct = Math.min(100, Math.round((q.progress / def.target) * 100));
+    const card = document.createElement('div');
+    card.className = `quest-card${q.claimed ? ' claimed' : ''}`;
+    card.innerHTML = `
+      <div class="quest-emoji">${def.emoji}</div>
+      <div class="quest-body">
+        <div class="quest-title">${def.title}</div>
+        <div class="quest-bar"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+        <div class="quest-meta">${q.progress}/${def.target} • +${def.reward} coins</div>
+      </div>
+      <button class="btn btn-sm ${q.claimed ? 'btn-ghost' : (done ? 'btn-primary' : 'btn-ghost')}" type="button" ${(!done || q.claimed) ? 'disabled' : ''}>
+        ${q.claimed ? 'DONE' : (done ? 'CLAIM' : `${pct}%`)}
+      </button>
+    `;
+    const btn = card.querySelector('button');
+    if (done && !q.claimed) {
+      btn.addEventListener('click', () => {
+        sound.unlock();
+        sound.playBuy();
+        q.claimed = true;
+        save.coins += def.reward;
+        saveLocalAndCloud(save);
+        updateCoinDisplays();
+        updateProgressBadges();
+        haptic(14);
+        renderQuestsUI();
+      });
+    }
+    list.appendChild(card);
+  }
+}
+
+function renderTrophiesUI() {
+  checkAllAchievements();
+  document.getElementById('trophies-progress-sub').textContent = `${save.achievements.length} / ${ACHIEVEMENTS.length} unlocked — bonus coins on every badge!`;
+  const grid = document.getElementById('trophy-grid');
+  grid.innerHTML = '';
+  for (const ach of ACHIEVEMENTS) {
+    const unlocked = save.achievements.includes(ach.id);
+    const card = document.createElement('div');
+    card.className = `trophy-card${unlocked ? ' unlocked' : ' locked'}`;
+    card.innerHTML = `
+      <div class="trophy-badge">${ach.emoji}</div>
+      <div>
+        <div class="trophy-title">${ach.title}</div>
+        <div class="trophy-desc">${ach.desc}</div>
+        <div class="trophy-reward">${unlocked ? 'UNLOCKED ✓' : `Reward: +${ach.reward} coins`}</div>
+      </div>
+    `;
+    grid.appendChild(card);
   }
 }
 
@@ -658,6 +856,8 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
 
   game.bonks++;
   save.totalBonks++;
+  progressQuest('bonks_5', 1);
+  haptic(18);
   game.hp = Math.max(0, game.hp - amount);
   game.damageFlash = 1.0;
   addChaosEvent(chaosLabel, reasonKey === 'hammer' ? 120 : 80);
@@ -1076,6 +1276,8 @@ function stepSimulation(dt) {
           spawnParticles(prCx, prCy, 7, { colors: ['#fde047', '#fb923c', '#fff'], size: 4.5, life: 0.4 });
           if (!game.demoMode && !pr.smashClouted) {
             pr.smashClouted = true;
+            save.totalPropHits++;
+            progressQuest('props_4', 1);
             addChaosEvent('Prop Smash', 35);
             spawnCallout(prCx, pr.y - 14, 'YEET!', '#fde047', 20);
           }
@@ -1301,7 +1503,7 @@ function updatePlayer(dt) {
     p.coyoteTimer = 0;
     p.jumpBuffer = 0;
     triggerSquash(p, 0.74, 1.32);
-    if (!game.demoMode) sound.playJump(p.squeakyTimer > 0);
+    if (!game.demoMode) { sound.playJump(p.squeakyTimer > 0); haptic(10); }
     spawnParticles(p.x + p.w * 0.5, p.y + p.h, 6, {
       colors: p.squeakyTimer > 0 ? ['#ff2a5f', '#fde047'] : ['#fff', '#e2e8f0'],
       minSpeed: 40, maxSpeed: 120, lift: 10, size: 4, life: 0.3,
@@ -1504,6 +1706,8 @@ function updatePlayer(dt) {
         if (!game.demoMode && pr.hitCooldown <= 0) {
           pr.hitCooldown = 0.22;
           sound.playLand(false);
+          save.totalPropHits++;
+          progressQuest('props_4', 1);
           spawnParticles(prCx, pr.y + pr.h * 0.5, 4, {
             colors: ['#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: 120, lift: 35, size: 3.5, life: 0.25,
           });
@@ -1567,7 +1771,13 @@ function updatePlayer(dt) {
       b.fvx = -Math.sign(p.vx || p.facing) * 260;
       b.fvy = -380; b.frot = 0;
       save.totalSlips++;
-      if (!game.demoMode) sound.playSlip();
+      if (!game.demoMode) {
+        game.runSlips++;
+        progressQuest('banana_slip_3', 1);
+        sound.playSlip();
+        haptic(14);
+        if (game.runSlips >= 5) unlockAchievement('banana_magnet');
+      }
       const doubleSlip = outfit.perk === 'doubleSlip';
       p.slipTimer = doubleSlip ? 0.78 : 0.52;
       p.ragdollTimer = doubleSlip ? 0.85 : 0.55;
@@ -1655,8 +1865,11 @@ function updatePlayer(dt) {
       if (c.collected) continue;
       if (Math.hypot(pcx - c.x, pcy - c.y) < (c.big ? 44 : 38)) {
         c.collected = true;
-        game.runCoins += c.big ? 5 : 1;
+        const val = c.big ? 5 : 1;
+        game.runCoins += val;
+        if (save.cursedEnabled) progressQuest('cursed_coins_50', val);
         sound.playCoin(c.big);
+        haptic(8);
         spawnParticles(c.x, c.y, c.big ? 10 : 5, {
           colors: ['#fde047', '#fffbeb', '#fbbf24'], minSpeed: 60, maxSpeed: 200, lift: 70, size: 4.5, shape: 'star', life: 0.42,
         });
@@ -1728,6 +1941,7 @@ function starsToString(count) {
 
 function triggerWin() {
   sound.playWin();
+  haptic([16, 40, 22]);
   game.player.expression = 'win';
   spawnConfettiBurst(game.level.finishX, game.level.finishY - 120, 64);
 
@@ -1738,6 +1952,15 @@ function triggerWin() {
   save.coins += totalEarned;
 
   if (!save.clearedLevels.includes(game.levelIndex)) save.clearedLevels.push(game.levelIndex);
+  const coinPct = game.runCoins / Math.max(1, game.levelCoinTotal);
+  const cityStars = computeCityStars(game.elapsed, game.hp, coinPct, game.level);
+  if (!save.levelCityStars[game.levelIndex] || cityStars > save.levelCityStars[game.levelIndex]) {
+    save.levelCityStars[game.levelIndex] = cityStars;
+  }
+  if (!save.levelBestCoins[game.levelIndex] || game.runCoins > save.levelBestCoins[game.levelIndex]) {
+    save.levelBestCoins[game.levelIndex] = game.runCoins;
+  }
+
   const stars = computeStarRating(true, game.hp, game.falls, game.bonks, game.elapsed, game.level);
   if (!save.levelStars[game.levelIndex] || stars > save.levelStars[game.levelIndex]) {
     save.levelStars[game.levelIndex] = stars;
@@ -1755,6 +1978,9 @@ function triggerWin() {
   const medal = getMedalForTime(game.level, game.elapsed);
   if (medal === 'gold' && game.mode === 'timetrial') save.coins += 20;
 
+  progressQuest('clear_2', 1);
+  if (game.hp >= MAX_HP) progressQuest('finish_100hp', 1);
+  checkAllAchievements({ won: true, hp: game.hp });
   saveLocalAndCloud(save);
   updateCoinDisplays();
 
@@ -1780,7 +2006,7 @@ function triggerWin() {
 
   document.getElementById('win-medal').textContent = medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : medal === 'bronze' ? '🥉' : '🏆';
   document.getElementById('win-title').textContent = game.lastShareSummary.title;
-  document.getElementById('win-stars').textContent = starStr;
+  document.getElementById('win-stars').textContent = '★'.repeat(cityStars) + '☆'.repeat(3 - cityStars);
   document.getElementById('win-verdict').textContent = verdict;
   document.getElementById('win-time').textContent = formatTime(game.elapsed);
   document.getElementById('win-coins').textContent = `+${totalEarned}`;
@@ -1797,15 +2023,20 @@ function triggerWin() {
 
 function triggerFail() {
   sound.playFail();
+  haptic([24, 30, 36]);
   const cloutCoins = Math.floor(game.runClout / 10);
   const earned = game.runCoins + cloutCoins;
   save.coins += earned;
 
   let isRecord = false;
-  if (game.mode === 'endless' && game.distance > save.endlessBest) {
-    save.endlessBest = game.distance;
-    isRecord = true;
+  if (game.mode === 'endless') {
+    progressQuest('endless_150', game.distance, true);
+    if (game.distance > save.endlessBest) {
+      save.endlessBest = game.distance;
+      isRecord = true;
+    }
   }
+  checkAllAchievements({ won: false, hp: 0 });
   saveLocalAndCloud(save);
   updateCoinDisplays();
 
@@ -1843,19 +2074,34 @@ function triggerFail() {
   setScreen('fail');
 }
 
-function copyShareSummary(btnId) {
-  const s = game.lastShareSummary;
-  if (!s) return;
-  const text = [
+function buildShareText(s) {
+  return [
     `FLIP FLOP CITY — ${s.levelName}`,
     `${s.stars} ${s.title}`,
     `${s.stat1Label}: ${s.stat1Val} | Coins: ${s.coins} | Falls: ${s.falls} | Clout: ${s.clout}`,
     s.subtitle,
     s.cursed ? `Cursed Mode: ${s.cursed}` : null,
   ].filter(Boolean).join('\n');
-  navigator.clipboard?.writeText(text).catch(() => {});
+}
+
+async function copyShareSummary(btnId) {
+  const s = game.lastShareSummary;
+  if (!s) return;
+  const text = buildShareText(s);
   const btn = document.getElementById(btnId);
   const old = btn.textContent;
+  // Prefer native mobile Web Share API (WhatsApp / Instagram / Messages)
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: `Flip Flop City — ${s.title}`, text });
+      btn.textContent = 'SHARED!';
+      setTimeout(() => { btn.textContent = old; }, 1400);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  navigator.clipboard?.writeText(text).catch(() => {});
   btn.textContent = 'COPIED!';
   setTimeout(() => { btn.textContent = old; }, 1400);
 }
@@ -1926,10 +2172,24 @@ function downloadShareCardPng() {
   g.font = '700 16px Fredoka, system-ui, sans-serif';
   g.fillText(s.cursed ? `Cursed City: ${s.cursed}` : 'Wobble. Fall. Get back up. Become a legend.', 360, 380);
 
-  const link = document.createElement('a');
-  link.download = `flip-flop-city-${s.type}.png`;
-  link.href = c.toDataURL('image/png');
-  link.click();
+  // Share PNG file natively on mobile if supported; otherwise download PNG!
+  c.toBlob(async (blob) => {
+    if (blob && typeof navigator.share === 'function' && typeof File === 'function') {
+      const file = new File([blob], `flip-flop-city-${s.type}.png`, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ title: `Flip Flop City — ${s.title}`, text: buildShareText(s), files: [file] });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+    }
+    const link = document.createElement('a');
+    link.download = `flip-flop-city-${s.type}.png`;
+    link.href = c.toDataURL('image/png');
+    link.click();
+  }, 'image/png');
 }
 
 // ==================== GHOST SAMPLING ====================
@@ -2069,14 +2329,18 @@ function renderWardrobePreview() {
 }
 
 function renderWardrobeUI() {
+  checkLegendMilestone();
   const grid = document.getElementById('outfit-grid');
   grid.innerHTML = '';
   const selectedOutfit = getOutfitById(game.wardrobeSelected);
   const owned = save.ownedOutfits.includes(selectedOutfit.id);
   const equipped = save.equippedOutfit === selectedOutfit.id;
+  const isLockedMilestone = Boolean(selectedOutfit.milestone && !owned);
 
   document.getElementById('preview-outfit-name').textContent = selectedOutfit.name;
-  document.getElementById('preview-outfit-desc').textContent = selectedOutfit.desc;
+  document.getElementById('preview-outfit-desc').textContent = isLockedMilestone
+    ? `Locked: ${selectedOutfit.milestoneHint}`
+    : selectedOutfit.desc;
   const actionBtn = document.getElementById('btn-outfit-action');
   if (equipped) {
     actionBtn.textContent = 'EQUIPPED';
@@ -2086,6 +2350,10 @@ function renderWardrobeUI() {
     actionBtn.textContent = 'EQUIP';
     actionBtn.className = 'btn btn-accent btn-sm';
     actionBtn.disabled = false;
+  } else if (isLockedMilestone) {
+    actionBtn.textContent = 'MILESTONE LOCKED';
+    actionBtn.className = 'btn btn-ghost btn-sm';
+    actionBtn.disabled = true;
   } else {
     actionBtn.textContent = `BUY • ${selectedOutfit.price}`;
     actionBtn.className = save.coins >= selectedOutfit.price ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
@@ -2096,13 +2364,14 @@ function renderWardrobeUI() {
     const isOwned = save.ownedOutfits.includes(o.id);
     const isEq = save.equippedOutfit === o.id;
     const isSel = game.wardrobeSelected === o.id;
+    const isMilestoneLocked = Boolean(o.milestone && !isOwned);
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = `outfit-card${isSel ? ' selected' : ''}${isEq ? ' equipped' : ''}`;
+    card.className = `outfit-card${isSel ? ' selected' : ''}${isEq ? ' equipped' : ''}${isMilestoneLocked ? ' locked-milestone' : ''}`;
     card.innerHTML = `
-      <div class="outfit-swatch" style="background:${o.body}">${o.emoji}</div>
+      <div class="outfit-swatch" style="background:${o.body}">${isMilestoneLocked ? '🔒' : o.emoji}</div>
       <div class="outfit-title">${o.name}</div>
-      <div class="outfit-price">${isEq ? 'Wearing' : isOwned ? 'Owned' : `${o.price} coins`}</div>
+      <div class="outfit-price">${isEq ? 'Wearing' : isOwned ? 'Owned' : (isMilestoneLocked ? 'Milestone' : `${o.price} coins`)}</div>
     `;
     card.addEventListener('click', () => {
       sound.unlock();
@@ -2130,33 +2399,61 @@ function renderModesUI() {
     tab.classList.toggle('active', tab.dataset.pickerMode === game.pickerMode);
   });
   document.getElementById('level-picker-title').textContent =
-    game.pickerMode === 'timetrial' ? 'Time Trial Tracks' : 'City Run Levels';
+    game.pickerMode === 'timetrial' ? 'Time Trial Tracks' : 'City Run Levels & 3-Star Targets';
 
   const grid = document.getElementById('level-grid');
   grid.innerHTML = '';
+  grid.classList.toggle('level-grid-list', game.pickerMode === 'city');
+
   for (const lv of LEVEL_META) {
     const cleared = save.clearedLevels.includes(lv.id);
     const best = save.bestTimes[lv.id];
-    const stars = save.levelStars[lv.id] || 0;
+    const cityStars = Math.min(3, Number(save.levelCityStars[lv.id]) || (cleared ? 1 : 0));
     const medal = getMedalForTime(lv, best);
     const medalIcon = medal === 'gold' ? '🥇' : medal === 'silver' ? '🥈' : medal === 'bronze' ? '🥉' : cleared ? '✅' : SVG_PLAY_MINI;
-    const metaText = best ? formatTime(best).slice(0, 5) : 'PLAY';
-    const tile = document.createElement('button');
-    tile.type = 'button';
-    tile.className = `level-tile${cleared ? ' cleared' : ''}`;
-    tile.innerHTML = `
-      <span class="level-num">${lv.num}</span>
-      <span class="level-name">${lv.name}</span>
-      ${stars ? `<span style="font-size:0.68rem;color:#f59e0b">${starsToString(stars)}</span>` : ''}
-      <span class="level-meta">${medalIcon} ${metaText}</span>
-    `;
-    tile.addEventListener('click', () => startRun(game.pickerMode, lv.id));
-    grid.appendChild(tile);
+    const metaText = best ? formatTime(best) : '--:--.--';
+
+    if (game.pickerMode === 'city') {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `level-tile level-row${cleared ? ' cleared' : ''}`;
+      tile.innerHTML = `
+        <div class="level-row-left">
+          <span class="level-row-num">${lv.num}</span>
+          <div class="level-row-info">
+            <div class="level-row-title">${lv.name}</div>
+            <div class="level-row-targets">
+              <span class="target-chip">★ Finish</span>
+              <span class="target-chip">★ ≤${lv.medals.silver}s</span>
+              <span class="target-chip">★ ≥75% coins / 70 HP</span>
+            </div>
+          </div>
+        </div>
+        <div class="level-row-right">
+          <span class="level-row-stars">${'★'.repeat(cityStars)}${'☆'.repeat(3 - cityStars)}</span>
+          <span class="level-row-time">${best ? `Best ${metaText}` : 'Not cleared'}</span>
+        </div>
+      `;
+      tile.addEventListener('click', () => startRun('city', lv.id));
+      grid.appendChild(tile);
+    } else {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `level-tile${cleared ? ' cleared' : ''}`;
+      tile.innerHTML = `
+        <span class="level-num">${lv.num}</span>
+        <span class="level-name">${lv.name}</span>
+        <span style="font-size:0.68rem;color:#f59e0b">${'★'.repeat(cityStars)}${'☆'.repeat(3 - cityStars)}</span>
+        <span class="level-meta">${medalIcon} ${best ? metaText.slice(0, 5) : 'PLAY'}</span>
+      `;
+      tile.addEventListener('click', () => startRun('timetrial', lv.id));
+      grid.appendChild(tile);
+    }
   }
 
   const recEl = document.getElementById('modes-records-text');
   if (recEl) {
-    recEl.textContent = `Records: ${save.coins} coins • ${save.clearedLevels.length}/${LEVEL_META.length} levels • ${save.endlessBest}m best • ${save.totalClout} clout • ${save.totalBonks} bonks`;
+    recEl.textContent = `Records: ${save.coins} coins • ${save.clearedLevels.length}/${LEVEL_META.length} levels • ${save.endlessBest}m best • ${save.totalClout} clout • ${save.achievements.length}/${ACHIEVEMENTS.length} trophies`;
   }
 }
 
@@ -2195,6 +2492,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { toggleSfx(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (game.screen === 'intro') { dismissIntro(false); return; }
+    if (game.screen === 'quests' || game.screen === 'trophies') { setScreen('title'); return; }
     if (game.screen === 'playing') setScreen('paused');
     else if (game.screen === 'paused') setScreen('playing');
     return;
@@ -2228,6 +2526,7 @@ window.addEventListener('keyup', (e) => {
   syncKeyboardInput();
 });
 window.addEventListener('blur', clearInputs);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function bindTouchBtn(id, key) {
   const el = document.getElementById(id);
@@ -2249,6 +2548,7 @@ function bindTouchBtn(id, key) {
   el.addEventListener('pointerup', release);
   el.addEventListener('pointercancel', release);
   el.addEventListener('pointerleave', release);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 bindTouchBtn('touch-left', 'left');
 bindTouchBtn('touch-right', 'right');
@@ -2312,6 +2612,8 @@ function handleImportSaveFile(file) {
     try {
       const cleaned = sanitizeImportedSave(String(reader.result || ''));
       Object.assign(save, cleaned);
+      ensureDailyQuests(save);
+      checkLegendMilestone();
       saveLocalAndCloud(save);
       sound.setSfxMuted(save.sfxMuted);
       sound.setMusicMuted(save.musicMuted);
@@ -2319,8 +2621,11 @@ function handleImportSaveFile(file) {
       updateQualityUI();
       updateCursedUI();
       updateCoinDisplays();
+      updateProgressBadges();
       if (game.screen === 'modes') renderModesUI();
       if (game.screen === 'wardrobe') renderWardrobeUI();
+      if (game.screen === 'quests') renderQuestsUI();
+      if (game.screen === 'trophies') renderTrophiesUI();
       resizeCanvas();
       setBackupStatus(`Loaded ${save.coins} coins & ${save.clearedLevels.length} levels!`, 'ok');
       sound.playBuy();
@@ -2339,11 +2644,39 @@ document.getElementById('btn-import-save').addEventListener('click', () => { imp
 document.getElementById('btn-modes-import-save').addEventListener('click', () => { importInputEl.value = ''; importInputEl.click(); });
 importInputEl.addEventListener('change', (e) => handleImportSaveFile(e.target.files?.[0]));
 
+function toggleHaptics() {
+  save.hapticsEnabled = !save.hapticsEnabled;
+  if (save.hapticsEnabled) haptic(12);
+  sound.unlock(true);
+  sound.playClick();
+  saveLocalAndCloud(save);
+  updateAudioIcons();
+}
+
 document.getElementById('btn-mute').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-music').addEventListener('click', toggleMusic);
 document.getElementById('btn-pause-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-pause-music').addEventListener('click', toggleMusic);
+document.getElementById('btn-pause-haptics').addEventListener('click', toggleHaptics);
+document.getElementById('btn-dismiss-rotate').addEventListener('click', () => {
+  game.rotateDismissed = true;
+  updateRotateHint();
+});
+document.getElementById('btn-open-quests').addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  renderQuestsUI();
+  setScreen('quests');
+});
+document.getElementById('btn-close-quests').addEventListener('click', () => { sound.playClick(); setScreen('title'); });
+document.getElementById('btn-open-trophies').addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  renderTrophiesUI();
+  setScreen('trophies');
+});
+document.getElementById('btn-close-trophies').addEventListener('click', () => { sound.playClick(); setScreen('title'); });
 document.getElementById('btn-hud-gfx').addEventListener('click', cycleQuality);
 document.getElementById('btn-title-gfx').addEventListener('click', cycleQuality);
 document.querySelectorAll('[data-quality-btn]').forEach((btn) => {
@@ -2418,11 +2751,14 @@ document.getElementById('btn-outfit-action').addEventListener('click', () => {
   if (save.ownedOutfits.includes(o.id)) {
     save.equippedOutfit = o.id;
     sound.playClick();
+  } else if (o.milestone) {
+    return;
   } else if (save.coins >= o.price) {
     save.coins -= o.price;
     save.ownedOutfits.push(o.id);
     save.equippedOutfit = o.id;
     sound.playBuy();
+    checkAllAchievements();
   }
   saveLocalAndCloud(save);
   renderWardrobeUI();
@@ -2509,13 +2845,18 @@ async function onCloudMerge() {
   const merged = await cloud.pullAndMerge(save);
   if (!merged) return;
   Object.assign(save, merged);
+  ensureDailyQuests(save);
+  checkLegendMilestone();
   persistSave(save);
   updateCoinDisplays();
   updateAudioIcons();
   updateQualityUI();
   updateCursedUI();
+  updateProgressBadges();
   if (game.screen === 'modes') renderModesUI();
   if (game.screen === 'wardrobe') renderWardrobeUI();
+  if (game.screen === 'quests') renderQuestsUI();
+  if (game.screen === 'trophies') renderTrophiesUI();
 }
 
 cloud.onChange = updateCloudUI;
@@ -2542,10 +2883,13 @@ cloud.onChange = updateCloudUI;
 });
 
 // Boot!
+ensureDailyQuests(save);
+checkLegendMilestone();
 updateAudioIcons();
 updateQualityUI();
 updateCursedUI();
 updateCoinDisplays();
+updateProgressBadges();
 updateCloudUI(cloud.getState());
 loadDemoScene();
 setScreen(save.introSeen ? 'title' : 'intro');

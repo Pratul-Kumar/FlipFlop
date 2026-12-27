@@ -30,7 +30,7 @@ service cloud.firestore {
         && data.keys().hasAll(['save', 'updatedAt'])
         && data.keys().hasOnly(['save', 'updatedAt', 'displayName'])
         && data.save is map
-        && data.save.keys().size() <= 25
+        && data.save.keys().size() <= 32
         && (!('coins' in data.save) || (data.save.coins is number && data.save.coins >= 0 && data.save.coins <= 100000000))
         && (!('endlessBest' in data.save) || (data.save.endlessBest is number && data.save.endlessBest >= 0 && data.save.endlessBest <= 10000000))
         && (!('ownedOutfits' in data.save) || (data.save.ownedOutfits is list && data.save.ownedOutfits.size() <= 50))

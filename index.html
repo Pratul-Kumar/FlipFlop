@@ -89,14 +89,29 @@
       <div class="chaos-clout" id="chaos-toast-clout">+180 CLOUT</div>
     </div>
 
+    <!-- Non-blocking Trophy Unlock Toast -->
+    <div id="achievement-toast" class="achievement-toast hidden" role="status" aria-live="polite">
+      <span class="ach-toast-emoji" id="ach-toast-emoji">🏆</span>
+      <div>
+        <div class="ach-toast-kicker">TROPHY UNLOCKED!</div>
+        <div class="ach-toast-title" id="ach-toast-title">First Escape (+30 coins)</div>
+      </div>
+    </div>
+
+    <!-- Dismissible Portrait Rotate-Phone Hint -->
+    <div id="rotate-hint" class="rotate-hint hidden" role="status">
+      <span>Rotate phone sideways for best view!</span>
+      <button class="mini-tab" id="btn-dismiss-rotate" type="button" aria-label="Dismiss rotate hint">OK</button>
+    </div>
+
     <!-- Touch Controls (shown on touch devices or narrow screens during play) -->
     <div id="touch-controls" class="touch-controls hidden" aria-label="Touch controls">
       <div class="touch-left">
         <button class="touch-btn" id="touch-left" type="button" aria-label="Move Left">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 4.5 7 12l8.5 7.5z"/></svg>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 4.5 7 12l8.5 7.5z"/></svg>
         </button>
         <button class="touch-btn" id="touch-right" type="button" aria-label="Move Right">
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 4.5 17 12l-8.5 7.5z"/></svg>
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 4.5 17 12l-8.5 7.5z"/></svg>
         </button>
       </div>
       <div class="touch-right">
@@ -150,6 +165,15 @@
               <span id="title-cursed-text">CURSE: Floor Is Soap</span>
               <span class="cursed-state" id="title-cursed-state">ON</span>
             </button>
+
+            <div class="title-sub-actions">
+              <button class="chip chip-badge-wrap" id="btn-open-quests" type="button">
+                Quests <span class="badge-dot hidden" id="quests-badge-dot"></span>
+              </button>
+              <button class="chip chip-badge-wrap" id="btn-open-trophies" type="button">
+                Trophies <span class="mini-count" id="trophies-count">0/12</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -328,18 +352,60 @@
       </div>
     </section>
 
-    <!-- Pause Modal (with Audio, Graphics Quality Settings & proper spacing!) -->
+    <!-- Daily Quests Modal -->
+    <section id="screen-quests" class="screen modal-backdrop hidden" aria-label="Daily quests">
+      <div class="modal-card modal-compact modal-scroll">
+        <div class="modal-header">
+          <div>
+            <h2>Daily Quests</h2>
+            <p class="modal-sub" id="quests-date-sub">3 fresh offline goals every day.</p>
+          </div>
+          <button class="icon-btn modal-close-btn" id="btn-close-quests" type="button" aria-label="Close quests">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="quest-list" id="quest-list"></div>
+      </div>
+    </section>
+
+    <!-- Achievements / Trophies Modal -->
+    <section id="screen-trophies" class="screen modal-backdrop hidden" aria-label="Trophies and achievements">
+      <div class="modal-card modal-wide modal-scroll">
+        <div class="modal-header">
+          <div>
+            <h2>Trophy Shelf</h2>
+            <p class="modal-sub" id="trophies-progress-sub">0 / 12 unlocked — bonus coins on every badge!</p>
+          </div>
+          <button class="icon-btn modal-close-btn" id="btn-close-trophies" type="button" aria-label="Close trophies">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="trophy-grid" id="trophy-grid"></div>
+      </div>
+    </section>
+
+    <!-- Pause Modal (Quick Thumb Access: RESUME/RESTART on top, tight Audio+Haptics bar, Cloud/Save tucked below MAIN MENU!) -->
     <section id="screen-pause" class="screen modal-backdrop hidden" aria-label="Game paused">
-      <div class="modal-card modal-compact">
+      <div class="modal-card modal-compact modal-scroll">
         <h2>Paused</h2>
         <p class="modal-sub pause-sub" id="pause-subtitle">Taking a breather from physics.</p>
 
-        <div class="settings-row" aria-label="Audio settings">
-          <button class="mini-tab audio-pill" id="btn-pause-music" type="button">Music: ON</button>
-          <button class="mini-tab audio-pill" id="btn-pause-sfx" type="button">SFX: ON</button>
+        <div class="modal-stack-btns pause-primary-stack">
+          <button class="btn btn-primary" id="btn-resume" type="button">RESUME</button>
+          <button class="btn btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
+          <div class="btn-pair">
+            <button class="btn btn-accent" id="btn-pause-wardrobe" type="button">OUTFITS</button>
+            <button class="btn btn-ghost" id="btn-pause-help" type="button">RULES</button>
+          </div>
         </div>
 
-        <div class="settings-row" aria-label="Graphics quality">
+        <div class="audio-group-bar" aria-label="Audio and haptics settings">
+          <button class="mini-tab audio-pill" id="btn-pause-music" type="button">Music: ON</button>
+          <button class="mini-tab audio-pill" id="btn-pause-sfx" type="button">SFX: ON</button>
+          <button class="mini-tab audio-pill" id="btn-pause-haptics" type="button">Vibe: ON</button>
+        </div>
+
+        <div class="settings-row compact-gfx-row" aria-label="Graphics quality">
           <span class="settings-label">Graphics</span>
           <div class="quality-seg">
             <button class="mini-tab" data-quality-btn="low" type="button">LOW</button>
@@ -348,7 +414,9 @@
           </div>
         </div>
 
-        <div class="save-backup-box" aria-label="Save backup and cloud sync">
+        <button class="btn btn-ghost btn-block" id="btn-pause-menu" type="button">MAIN MENU</button>
+
+        <div class="save-backup-box pause-backup-tucked" aria-label="Save backup and cloud sync">
           <div class="save-backup-row">
             <button class="mini-tab cloud-btn" id="btn-pause-cloud-signin" type="button">☁️ Cloud Sign-In</button>
             <button class="mini-tab cloud-btn hidden" id="btn-pause-cloud-sync" type="button">Sync Now</button>
@@ -362,22 +430,12 @@
           </div>
           <p class="save-backup-note" id="save-backup-status">Auto-saved in this browser. Export to back up.</p>
         </div>
-
-        <div class="modal-stack-btns">
-          <button class="btn btn-primary" id="btn-resume" type="button">RESUME</button>
-          <button class="btn btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
-          <div class="btn-pair">
-            <button class="btn btn-accent" id="btn-pause-wardrobe" type="button">OUTFITS</button>
-            <button class="btn btn-ghost" id="btn-pause-help" type="button">RULES</button>
-          </div>
-          <button class="btn btn-ghost" id="btn-pause-menu" type="button">MAIN MENU</button>
-        </div>
       </div>
     </section>
 
     <!-- Victory Share Card Modal -->
     <section id="screen-win" class="screen modal-backdrop hidden" aria-label="Level complete">
-      <div class="modal-card modal-compact share-card win-card">
+      <div class="modal-card modal-compact modal-scroll share-card win-card">
         <div class="share-stamp">FLIP FLOP CITY • VERIFIED RUN</div>
         <div class="result-medal" id="win-medal">🏆</div>
         <h2 id="win-title">LEGENDARY!</h2>
@@ -407,7 +465,7 @@
         <div class="best-badge hidden" id="win-record-badge">NEW RECORD!</div>
 
         <div class="share-actions-row">
-          <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">COPY</button>
+          <button class="btn btn-ghost btn-sm" id="btn-win-copy" type="button">SHARE</button>
           <button class="btn btn-secondary btn-sm" id="btn-win-png" type="button">SAVE CARD</button>
         </div>
 
@@ -423,7 +481,7 @@
 
     <!-- Fail / Wipeout Share Card Modal -->
     <section id="screen-fail" class="screen modal-backdrop hidden" aria-label="Wipeout">
-      <div class="modal-card modal-compact share-card fail-card">
+      <div class="modal-card modal-compact modal-scroll share-card fail-card">
         <div class="share-stamp fail-stamp">OFFICIAL WIPEOUT REPORT</div>
         <div class="result-medal" id="fail-emoji">💫</div>
         <h2 id="fail-title">SKILL ISSUE</h2>
@@ -452,7 +510,7 @@
         <div class="best-badge hidden" id="fail-record-badge">NEW DISTANCE BEST!</div>
 
         <div class="share-actions-row">
-          <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">COPY</button>
+          <button class="btn btn-ghost btn-sm" id="btn-fail-copy" type="button">SHARE</button>
           <button class="btn btn-secondary btn-sm" id="btn-fail-png" type="button">SAVE CARD</button>
         </div>
 

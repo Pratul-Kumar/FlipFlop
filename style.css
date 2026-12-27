@@ -28,12 +28,15 @@ html,
 body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--sky-top);
   font-family: var(--font-body);
   color: var(--ink);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: none;
 }
 
@@ -41,7 +44,9 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 #game-canvas {
@@ -49,6 +54,8 @@ body {
   width: 100%;
   height: 100%;
   cursor: pointer;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 .hidden {
@@ -1290,5 +1297,448 @@ kbd {
 
 .cloud-status-line.synced { color: #166534; }
 .cloud-status-line.error { color: #be123c; }
+
+/* ==================== PHONE-FIRST UPGRADE STYLES ==================== */
+.modal-backdrop {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.modal-card {
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.modal-header .icon-btn,
+.modal-close-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+/* Bigger thumb-zone controls with forgiving touch hit areas */
+.touch-btn {
+  position: relative;
+  min-width: 64px;
+  min-height: 64px;
+  width: 68px;
+  height: 68px;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.touch-btn::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.touch-jump {
+  width: 92px;
+  height: 82px;
+  font-size: 1.02rem;
+}
+
+@media (pointer: coarse) {
+  .control-hint { display: none !important; }
+}
+
+/* Dismissible Portrait Rotate-Phone Hint */
+.rotate-hint {
+  display: none;
+  position: fixed;
+  bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  align-items: center;
+  gap: 10px;
+  background: #0f172a;
+  color: #fde047;
+  border: 2.5px solid #fde047;
+  border-radius: 999px;
+  padding: 6px 12px 6px 16px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 560px) and (orientation: portrait) {
+  .rotate-hint:not(.hidden) {
+    display: inline-flex;
+  }
+}
+
+/* Title quick Quests / Trophies pills */
+.title-sub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.badge-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 1.5px solid var(--ink);
+  display: inline-block;
+}
+
+.mini-count {
+  background: var(--sun);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+/* Compact Pause Modal layout (RESUME/RESTART first, tight Audio+Haptics bar, Cloud tucked below MAIN MENU) */
+.pause-primary-stack {
+  margin-bottom: 12px;
+}
+
+.audio-group-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  background: #f1f5f9;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 6px;
+  margin-bottom: 10px;
+}
+
+.audio-group-bar .audio-pill {
+  width: 100%;
+  padding: 7px 6px;
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.compact-gfx-row {
+  margin-bottom: 10px;
+  padding: 6px 10px;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.pause-backup-tucked {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+
+/* Wobble Wardrobe clean 4x3 grid (12 items, zero empty slot!) */
+.outfit-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.outfit-card.locked-milestone {
+  background: #f1f5f9;
+  border-style: dashed;
+}
+
+.outfit-card.locked-milestone .outfit-swatch {
+  filter: grayscale(0.75);
+  opacity: 0.8;
+}
+
+@media (max-width: 720px) {
+  .outfit-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Per-level 3-star City Run rows inside MODES modal */
+.level-grid-list {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.level-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.level-row-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.level-row-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--sun);
+  border: 2px solid var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.level-row.cleared .level-row-num {
+  background: #4ade80;
+}
+
+.level-row-info {
+  min-width: 0;
+}
+
+.level-row-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.level-row-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.target-chip {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--ink-soft);
+  border: 1.5px solid rgba(23, 32, 51, 0.25);
+}
+
+.level-row-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.level-row-stars {
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  color: #f59e0b;
+  line-height: 1;
+}
+
+.level-row-time {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Daily Quests & Trophy Shelf */
+.quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quest-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 10px 12px;
+  text-align: left;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.quest-card.claimed {
+  opacity: 0.72;
+  background: #f1f5f9;
+}
+
+.quest-emoji {
+  font-size: 1.55rem;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: #fef9c3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.quest-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.quest-title {
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.quest-bar {
+  height: 8px;
+  background: #e2e8f0;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 5px;
+}
+
+.quest-bar-fill {
+  height: 100%;
+  background: #22c55e;
+}
+
+.quest-meta {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  margin-top: 3px;
+}
+
+.trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .trophy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .trophy-grid { grid-template-columns: 1fr; }
+}
+
+.trophy-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.trophy-card.unlocked {
+  background: #fefce8;
+}
+
+.trophy-card.locked {
+  background: #f1f5f9;
+  opacity: 0.72;
+}
+
+.trophy-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: #fde047;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  flex-shrink: 0;
+}
+
+.trophy-card.locked .trophy-badge {
+  background: #cbd5e1;
+  filter: grayscale(1);
+}
+
+.trophy-title {
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.trophy-desc {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.trophy-reward {
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #166534;
+  margin-top: 2px;
+}
+
+/* Non-blocking Trophy Unlock Toast */
+.achievement-toast {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #0f172a;
+  color: #fff;
+  border: 3px solid #fde047;
+  border-radius: 16px;
+  padding: 8px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: modalPop 0.2s ease-out;
+}
+
+.ach-toast-emoji { font-size: 1.5rem; line-height: 1; }
+.ach-toast-kicker {
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fde047;
+  letter-spacing: 0.08em;
+}
+.ach-toast-title {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+/* Landscape phone polish */
+@media (max-height: 460px) and (orientation: landscape) {
+  .touch-btn { width: 62px; height: 62px; }
+  .touch-jump { width: 84px; height: 74px; }
+  .hud { padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left)); }
+}
+
 
 
