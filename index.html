@@ -28,8 +28,8 @@
     <header id="hud" class="hud hidden" aria-label="Game status">
       <div class="hud-group hud-left">
         <div class="hud-pill level-pill" id="hud-mode-badge">LV 1</div>
-        <div class="health-pill" id="hud-health-wrap" title="Wobble Stability">
-          <span class="health-dot" id="hud-health-icon" aria-hidden="true"></span>
+        <div class="health-pill" id="hud-health-wrap" title="Health Points — reach 0 HP and you wipe out!">
+          <span class="hp-tag" id="hud-health-icon">HP</span>
           <div class="health-track">
             <div class="health-fill" id="hud-health-fill"></div>
           </div>
@@ -112,6 +112,9 @@
           <span id="title-bank-coins">0</span>
         </div>
         <div class="title-top-actions">
+          <button class="icon-btn" id="btn-title-help" type="button" aria-label="How to play" title="Intro & Rules (?)">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.6-2.5 2-2.5 3.5"/><circle cx="12" cy="16.5" r="0.8" fill="currentColor"/></svg>
+          </button>
           <button class="hud-pill gfx-btn" id="btn-title-gfx" type="button" title="Cycle Graphics Quality">HIGH</button>
           <button class="icon-btn" id="btn-title-music" type="button" aria-label="Toggle music" title="Toggle music"></button>
           <button class="icon-btn" id="btn-title-sfx" type="button" aria-label="Toggle sound" title="Toggle sound"></button>
@@ -227,6 +230,16 @@
           </div>
           <div class="level-grid" id="level-grid"></div>
         </div>
+
+        <div class="records-strip" aria-label="Your saved records">
+          <div class="records-meta">
+            <span id="modes-records-text">Saved locally in this browser</span>
+          </div>
+          <div class="records-actions">
+            <button class="mini-tab" id="btn-modes-export-save" type="button" title="Download backup JSON">Export Save</button>
+            <button class="mini-tab" id="btn-modes-import-save" type="button" title="Load backup JSON">Import Save</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -261,11 +274,66 @@
       </div>
     </section>
 
-    <!-- Pause Modal (with Graphics Quality Settings & proper spacing!) -->
+    <!-- Intro / Rules / How to Play Modal -->
+    <section id="screen-intro" class="screen modal-backdrop hidden" aria-label="Intro and how to play">
+      <div class="modal-card intro-card">
+        <div class="modal-header">
+          <div>
+            <h2>Welcome to Flip Flop City!</h2>
+            <p class="modal-sub">Swagat hai! Quick rules before physics bullies you.</p>
+          </div>
+          <button class="icon-btn" id="btn-close-intro" type="button" aria-label="Skip intro">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          </button>
+        </div>
+
+        <p class="intro-story">
+          A city built by someone who clearly bunked engineering class. Run, jump, wobble, slip, get launched — and reach the <strong>REAL</strong> finish line!
+        </p>
+
+        <div class="intro-rules-grid">
+          <div class="intro-rule">
+            <div class="intro-rule-emoji">🎮</div>
+            <div>
+              <h3>How to Play</h3>
+              <p><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> to run<br><kbd>Space</kbd> / <kbd>↑</kbd> to jump<br>On phone: use big buttons!</p>
+            </div>
+          </div>
+          <div class="intro-rule">
+            <div class="intro-rule-emoji">⚠️</div>
+            <div>
+              <h3>City Hazards</h3>
+              <p>Dodge hammers, angry cones, carts, pigeons &amp; banana peels. Failing pays <strong>Chaos Clout</strong>!</p>
+            </div>
+          </div>
+          <div class="intro-rule">
+            <div class="intro-rule-emoji">🏁</div>
+            <div>
+              <h3>Win &amp; Rules</h3>
+              <p>Pass checkpoints to respawn. Grab coins, <strong>Plot Armour</strong> &amp; <strong>Squeaky Boots</strong>. Don't trust the fake finish!</p>
+            </div>
+          </div>
+        </div>
+
+        <p class="intro-tip">Health Rule: Start with <strong>100 HP</strong>. Hits &amp; pit falls drain HP — at <strong>0 HP = Wipeout!</strong> (1PX clutch = hero!)</p>
+
+        <div class="intro-actions">
+          <button class="btn btn-primary" id="btn-intro-start" type="button">CHALO, PLAY!</button>
+          <button class="btn btn-ghost" id="btn-intro-menu" type="button">GOT IT</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Modal (with Audio, Graphics Quality Settings & proper spacing!) -->
     <section id="screen-pause" class="screen modal-backdrop hidden" aria-label="Game paused">
       <div class="modal-card modal-compact">
         <h2>Paused</h2>
         <p class="modal-sub pause-sub" id="pause-subtitle">Taking a breather from physics.</p>
+
+        <div class="settings-row" aria-label="Audio settings">
+          <button class="mini-tab audio-pill" id="btn-pause-music" type="button">Music: ON</button>
+          <button class="mini-tab audio-pill" id="btn-pause-sfx" type="button">SFX: ON</button>
+        </div>
 
         <div class="settings-row" aria-label="Graphics quality">
           <span class="settings-label">Graphics</span>
@@ -276,10 +344,22 @@
           </div>
         </div>
 
+        <div class="save-backup-box" aria-label="Save backup">
+          <div class="save-backup-row">
+            <button class="mini-tab" id="btn-export-save" type="button">Export Save</button>
+            <button class="mini-tab" id="btn-import-save" type="button">Import Save</button>
+            <input type="file" id="input-import-save" accept=".json,application/json" hidden>
+          </div>
+          <p class="save-backup-note" id="save-backup-status">Auto-saved in this browser. Export to back up.</p>
+        </div>
+
         <div class="modal-stack-btns">
           <button class="btn btn-primary" id="btn-resume" type="button">RESUME</button>
           <button class="btn btn-secondary" id="btn-pause-restart" type="button">RESTART</button>
-          <button class="btn btn-accent" id="btn-pause-wardrobe" type="button">OUTFITS</button>
+          <div class="btn-pair">
+            <button class="btn btn-accent" id="btn-pause-wardrobe" type="button">OUTFITS</button>
+            <button class="btn btn-ghost" id="btn-pause-help" type="button">RULES</button>
+          </div>
           <button class="btn btn-ghost" id="btn-pause-menu" type="button">MAIN MENU</button>
         </div>
       </div>

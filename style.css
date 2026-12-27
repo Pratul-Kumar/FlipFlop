@@ -1096,3 +1096,169 @@ kbd {
   .title-dock { padding: 8px 12px; }
   .hud { padding: 6px 10px; }
 }
+
+/* ==================== INTRO / HOW TO PLAY MODAL ==================== */
+.intro-card {
+  max-width: 560px;
+}
+
+.intro-story {
+  background: #fef9c3;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 10px 14px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 14px;
+  line-height: 1.35;
+}
+
+.intro-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.intro-rule {
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 11px 9px;
+  text-align: center;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.intro-rule-emoji {
+  font-size: 1.65rem;
+  line-height: 1;
+  margin-bottom: 5px;
+}
+
+.intro-rule h3 {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.intro-rule p {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.3;
+}
+
+.intro-tip {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #be123c;
+  background: #fff1f2;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 5px 12px;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.intro-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.intro-actions .btn-primary {
+  flex: 1;
+}
+
+@media (max-width: 560px) {
+  .intro-rules-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .intro-rule {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 10px;
+    padding: 9px 12px;
+  }
+  .intro-rule-emoji {
+    margin-bottom: 0;
+    flex-shrink: 0;
+  }
+}
+
+/* ==================== CLEAR AUDIO ON/OFF STATES & HP LABEL ==================== */
+.icon-btn.is-muted,
+.audio-pill.is-muted {
+  background: #ffe4e6 !important;
+  color: #be123c !important;
+  border-color: #be123c !important;
+}
+
+.icon-btn.is-on,
+.audio-pill.is-on {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+}
+
+.hp-tag {
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #be123c;
+  letter-spacing: 0.04em;
+}
+
+/* ==================== SAVE BACKUP & RECORDS BAR ==================== */
+.save-backup-box {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border: 2px dashed rgba(23, 32, 51, 0.28);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.save-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.save-backup-note {
+  font-size: 0.71rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  margin-top: 5px;
+}
+
+.save-backup-note.ok { color: #166534; }
+.save-backup-note.err { color: #be123c; }
+
+.records-strip {
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 2px dashed rgba(23, 32, 51, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.records-meta {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.records-actions {
+  display: flex;
+  gap: 6px;
+}
+

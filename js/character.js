@@ -379,6 +379,14 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.stroke();
   }
 
+  // Belly button on chubby torso
+  if (!isGhost && outfit.id !== 'cardboard' && outfit.id !== 'coolguy' && outfit.id !== 'builder') {
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.35)';
+    ctx.beginPath();
+    ctx.arc(p.facing * 2.5, -18.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Front arm
   drawArm(11, -p.armWaveR - 0.55, true);
 
@@ -387,11 +395,25 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
   ctx.translate(p.headOffX, -42 + p.headOffY);
   ctx.rotate(p.headAngle);
 
+  // Silly springy cowlick hair sprout on top of head!
+  if (!isGhost && !['cone', 'cardboard', 'hardhat', 'chef', 'crown', 'helmet'].includes(outfit.hat)) {
+    const hairWobble = Math.sin(time * 13 + p.walkPhase) * 3 - p.vx * 0.015;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -21);
+    ctx.quadraticCurveTo(hairWobble - 5, -31, hairWobble + 4, -33);
+    ctx.moveTo(1, -21);
+    ctx.quadraticCurveTo(hairWobble + 7, -28, hairWobble + 11, -24);
+    ctx.stroke();
+  }
+
   ctx.fillStyle = headColor;
   ctx.strokeStyle = ink;
   ctx.lineWidth = strokeW;
   ctx.beginPath();
-  ctx.arc(0, -6, 15.5, 0, Math.PI * 2);
+  ctx.arc(0, -6, 15.8, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -400,9 +422,9 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     if (opts.assets && opts.assets.patterns && opts.assets.patterns.flake) {
       ctx.save();
       ctx.beginPath();
-      ctx.arc(0, -6, 14.5, 0, Math.PI * 2);
+      ctx.arc(0, -6, 14.8, 0, Math.PI * 2);
       ctx.clip();
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.32;
       const hx = Math.cos(time * 1.9 + p.x * 0.015) * 14;
       const hy = Math.sin(time * 1.5) * 8;
       ctx.translate(hx, hy);
@@ -414,20 +436,19 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.beginPath();
     ctx.ellipse(-5, -13, 5.5, 2.9, -0.45, 0, Math.PI * 2);
     ctx.fill();
-    // Sunlit clearcoat rim arc
     ctx.strokeStyle = 'rgba(255, 252, 220, 0.7)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, -6, 13.6, -1.25, -0.15);
+    ctx.arc(0, -6, 13.8, -1.25, -0.15);
     ctx.stroke();
   }
 
-  // Rosy cheeks
+  // Rosy chubby cheeks
   if (!isGhost && outfit.id !== 'ninja') {
-    ctx.fillStyle = 'rgba(255, 107, 107, 0.45)';
+    ctx.fillStyle = 'rgba(255, 93, 108, 0.52)';
     ctx.beginPath();
-    ctx.arc(p.facing * 2 - 7, -2.5, 2.8, 0, Math.PI * 2);
-    ctx.arc(p.facing * 2 + 7, -2.5, 2.8, 0, Math.PI * 2);
+    ctx.ellipse(p.facing * 2 - 7.5, -1.5, 3.6, 2.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(p.facing * 2 + 7.5, -1.5, 3.6, 2.6, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -436,8 +457,8 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     drawOutfitHat(ctx, outfit, ink, time, p.facing, p.vx);
   }
 
-  // Expressive Face!
-  const lookX = p.facing * 3 + Math.max(-2, Math.min(2, p.vx * 0.006));
+  // Expressive Hilarious Face!
+  const lookX = p.facing * 3 + Math.max(-2, Math.min(2, p.vx * 0.008));
   const lookY = Math.max(-2, Math.min(2.5, p.vy * 0.004));
   const ex = lookX;
   const ey = -7;
@@ -446,22 +467,26 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     : (p.slipTimer > 0 ? 'surprised' : p.expression);
 
   if (expr === 'dizzy') {
-    // Spinning X eyes
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     [-5.5, 5.5].forEach((ox) => {
       ctx.beginPath();
-      ctx.moveTo(ex + ox - 3, ey - 3);
-      ctx.lineTo(ex + ox + 3, ey + 3);
-      ctx.moveTo(ex + ox + 3, ey - 3);
-      ctx.lineTo(ex + ox - 3, ey + 3);
+      ctx.moveTo(ex + ox - 3.2, ey - 3.2);
+      ctx.lineTo(ex + ox + 3.2, ey + 3.2);
+      ctx.moveTo(ex + ox + 3.2, ey - 3.2);
+      ctx.lineTo(ex + ox - 3.2, ey + 3.2);
       ctx.stroke();
     });
-    // Wavy woozy mouth
-    ctx.beginPath();
-    ctx.arc(ex, 0.5, 4.2, 0, Math.PI * 2);
+    // Woozy tongue sticking out!
     ctx.fillStyle = '#be123c';
+    ctx.beginPath();
+    ctx.arc(ex, 0.5, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.ellipse(ex + 2, 4, 3, 3.8, 0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (expr === 'bonk') {
@@ -477,37 +502,59 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
     ctx.stroke();
     ctx.fillStyle = '#be123c';
     ctx.beginPath();
-    ctx.ellipse(ex, 1, 5, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex, 1, 5.5, 4.2, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
-    // Googly eyes
+    // Funny MISMATCHED Googly Eyes (one bigger than the other!)
     const eyeColor = outfit.id === 'ninja' ? '#f8fafc' : '#ffffff';
     if (p.isBlinking) {
       ctx.strokeStyle = ink;
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(ex - 8, ey);
+      ctx.moveTo(ex - 8.5, ey);
       ctx.lineTo(ex - 2.5, ey);
       ctx.moveTo(ex + 2.5, ey);
-      ctx.lineTo(ex + 8, ey);
+      ctx.lineTo(ex + 8.5, ey);
       ctx.stroke();
     } else {
-      const eyeR = expr === 'surprised' ? 5.2 : 4.4;
-      [-5.3, 5.3].forEach((ox) => {
+      const radii = expr === 'surprised' ? [6.1, 4.8] : [5.4, 4.2];
+      [-5.5, 5.5].forEach((ox, idx) => {
+        const er = radii[idx];
         ctx.fillStyle = eyeColor;
         ctx.strokeStyle = ink;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.1;
         ctx.beginPath();
-        ctx.arc(ex + ox, ey, eyeR, 0, Math.PI * 2);
+        ctx.arc(ex + ox, ey, er, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // Slightly derpy offset pupils!
+        const derpX = idx === 0 ? lookX * 0.28 + 0.5 : lookX * 0.22 - 0.5;
         ctx.fillStyle = ink;
         ctx.beginPath();
-        ctx.arc(ex + ox + lookX * 0.25, ey + lookY * 0.45, expr === 'surprised' ? 1.8 : 2.3, 0, Math.PI * 2);
+        ctx.arc(ex + ox + derpX, ey + lookY * 0.45, expr === 'surprised' ? 1.7 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(ex + ox + derpX - 0.7, ey + lookY * 0.45 - 0.7, 0.8, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      // Animated Expressive Eyebrows!
+      if (!isGhost && !['coolshades'].includes(outfit.hat)) {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        const browLift = expr === 'surprised' ? -3.5 : (Math.abs(p.vx) > 60 ? 0.6 : -0.6);
+        const browTilt = expr === 'surprised' ? -2.2 : (Math.abs(p.vx) > 60 ? 1.8 : 0.4);
+        ctx.beginPath();
+        ctx.moveTo(ex - 9.2, ey - 6.8 + browLift - browTilt * 0.5);
+        ctx.lineTo(ex - 2.6, ey - 6.8 + browLift + browTilt * 0.5);
+        ctx.moveTo(ex + 2.6, ey - 6.8 + browLift + browTilt * 0.5);
+        ctx.lineTo(ex + 9.2, ey - 6.8 + browLift - browTilt * 0.5);
+        ctx.stroke();
+      }
     }
 
     // Cool Guy oversized sunglasses
@@ -520,7 +567,6 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.roundRect(ex + 1.5, ey - 5.5, 12, 10, 3);
       ctx.fill();
       ctx.stroke();
-      // White glare slash
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.fillRect(ex - 10, ey - 3, 3, 5);
       ctx.fillRect(ex + 5, ey - 3, 3, 5);
@@ -530,27 +576,42 @@ export function drawCharacter(ctx, p, outfit, time, opts = {}) {
       ctx.stroke();
     }
 
-    // Mouth
+    // Goofy Mouth (screaming O, big grin, or cute buck-toothed smirk!)
     ctx.strokeStyle = ink;
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
     if (expr === 'surprised') {
       ctx.fillStyle = '#be123c';
       ctx.beginPath();
-      ctx.ellipse(ex, 1, 3.8, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, 1.5, 4.4, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Tiny shocked tongue
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(ex, 4.5, 2.5, Math.PI, 0);
+      ctx.fill();
     } else if (expr === 'win') {
       ctx.fillStyle = '#be123c';
       ctx.beginPath();
-      ctx.arc(ex, -0.5, 5.5, 0, Math.PI);
+      ctx.arc(ex, -0.5, 6.2, 0, Math.PI);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(ex - 3.5, -0.5, 7, 2.6);
     } else {
+      // Derpy smile with ONE cute buck tooth sticking out!
       ctx.beginPath();
-      ctx.arc(ex, -2, 5.2, 0.2, Math.PI - 0.2);
+      ctx.arc(ex, -2.5, 5.8, 0.15, Math.PI - 0.15);
       ctx.stroke();
+      if (!isGhost && outfit.id !== 'ninja') {
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(ex + 0.5, 2.2, 3.6, 3.8);
+        ctx.strokeRect(ex + 0.5, 2.2, 3.6, 3.8);
+      }
     }
   }
 

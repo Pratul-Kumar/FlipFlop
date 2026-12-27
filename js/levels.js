@@ -214,6 +214,33 @@ export function hydrateLevel(raw) {
     })),
     botTombstones: raw.botTombstones || [],
     signs: raw.signs || [],
+    props: (raw.props || []).map((pr, i) => ({
+      id: `pr_${i}`,
+      kind: pr.kind || 'crate', // crate | barrel | tire
+      w: pr.kind === 'tire' ? 36 : (pr.kind === 'barrel' ? 30 : 34),
+      h: pr.kind === 'tire' ? 36 : (pr.kind === 'barrel' ? 38 : 34),
+      x: pr.x,
+      y: pr.y,
+      vx: 0,
+      vy: 0,
+      ang: 0,
+      angVel: 0,
+      bounce: pr.kind === 'tire' ? 0.72 : (pr.kind === 'barrel' ? 0.48 : 0.34),
+      mass: pr.kind === 'tire' ? 0.85 : (pr.kind === 'barrel' ? 1.1 : 1.0),
+      hitCooldown: 0,
+      grounded: false,
+      smashClouted: false,
+    })),
+    seesaws: (raw.seesaws || []).map((sw, i) => ({
+      id: `sw_${i}`,
+      x: sw.x, // center X pivot
+      y: sw.y, // pivot Y
+      w: sw.w || 210,
+      h: sw.h || 18,
+      angle: 0,
+      angVel: 0,
+      maxAngle: sw.maxAngle || 0.34,
+    })),
   };
 }
 
@@ -290,16 +317,30 @@ function level1() {
       ...coinRow(4020, Y - 85, 3, 45),
     ],
     botTombstones: [
-      { x: 915, y: Y, text: 'Lost a 1v1 to a cone' },
-      { x: 3995, y: Y, text: 'Trusted the fake finish' },
+      { x: 915, y: Y, text: 'Arre bhai, cone se haar gaya!' },
+      { x: 3995, y: Y, text: 'Fake finish pe bharosa tha...' },
     ],
     signs: [
       { x: 240, y: Y, text: 'SAFE-ISH' },
-      { x: 1120, y: Y, text: 'SOAP!' },
-      { x: 1805, y: Y, text: 'BOING' },
+      { x: 416, y: Y, text: 'JUMP →' },
+      { x: 1110, y: Y, text: 'PHISLO! (SOAP)' },
+      { x: 1805, y: Y, text: 'UCHHLO!' },
       { x: 2090, y: Y, text: 'BONK ZONE' },
       { x: 2685, y: Y - 20, text: '999ms PING' },
       { x: 3180, y: Y, text: 'FREE CARTS' },
+    ],
+    props: [
+      { x: 345, y: Y - 34, kind: 'crate' },
+      { x: 382, y: Y - 34, kind: 'tire' },
+      { x: 830, y: Y - 38, kind: 'barrel' },
+      { x: 1380, y: Y - 36, kind: 'tire' },
+      { x: 2075, y: Y - 34, kind: 'crate' },
+      { x: 2295, y: Y - 38, kind: 'barrel' },
+      { x: 3290, y: Y - 34, kind: 'crate' },
+      { x: 4070, y: Y - 36, kind: 'tire' },
+    ],
+    seesaws: [
+      { x: 1315, y: Y - 118, w: 195, h: 18 },
     ],
   };
 }
@@ -388,6 +429,17 @@ function level2() {
       { x: 2020, y: Y - 110, text: '99% STURDY' },
       { x: 2875, y: Y - 30, text: 'BOULDERS!' },
     ],
+    props: [
+      { x: 165, y: Y - 34, kind: 'crate' },
+      { x: 710, y: Y - 38, kind: 'barrel' },
+      { x: 1030, y: Y - 36, kind: 'tire' },
+      { x: 2990, y: Y - 64, kind: 'crate' },
+      { x: 3035, y: Y - 68, kind: 'barrel' },
+      { x: 4215, y: Y - 66, kind: 'tire' },
+    ],
+    seesaws: [
+      { x: 840, y: Y - 108, w: 215, h: 18 },
+    ],
   };
 }
 
@@ -475,6 +527,17 @@ function level3() {
       { x: 1530, y: Y, text: 'NO BRAKES' },
       { x: 2580, y: Y - 105, text: 'WHEEEE' },
       { x: 3730, y: Y - 40, text: 'FINAL SLIP' },
+    ],
+    props: [
+      { x: 510, y: Y - 36, kind: 'tire' },
+      { x: 860, y: Y - 34, kind: 'crate' },
+      { x: 1620, y: Y - 38, kind: 'barrel' },
+      { x: 2740, y: Y - 141, kind: 'tire' },
+      { x: 3920, y: Y - 74, kind: 'crate' },
+      { x: 4580, y: Y - 76, kind: 'tire' },
+    ],
+    seesaws: [
+      { x: 2800, y: Y - 195, w: 220, h: 18 },
     ],
   };
 }
@@ -570,6 +633,16 @@ function level4() {
       { x: 1065, y: Y - 20, text: 'HEADS UP' },
       { x: 1525, y: Y - 20, text: 'PINBALL!' },
       { x: 3240, y: Y - 70, text: 'WRECKING' },
+    ],
+    props: [
+      { x: 1690, y: Y - 54, kind: 'crate' },
+      { x: 1732, y: Y - 56, kind: 'tire' },
+      { x: 3310, y: Y - 108, kind: 'barrel' },
+      { x: 4220, y: Y - 96, kind: 'tire' },
+      { x: 4680, y: Y - 94, kind: 'crate' },
+    ],
+    seesaws: [
+      { x: 1720, y: Y - 125, w: 200, h: 18 },
     ],
   };
 }
@@ -673,6 +746,18 @@ function level5() {
       { x: 2650, y: Y - 30, text: 'OH DEAR' },
       { x: 4070, y: Y - 70, text: 'CHAOS!' },
       { x: 5055, y: Y - 70, text: 'LEGEND?' },
+    ],
+    props: [
+      { x: 480, y: Y - 36, kind: 'tire' },
+      { x: 710, y: Y - 34, kind: 'crate' },
+      { x: 2740, y: Y - 68, kind: 'barrel' },
+      { x: 2990, y: Y - 64, kind: 'crate' },
+      { x: 4380, y: Y - 106, kind: 'tire' },
+      { x: 4790, y: Y - 108, kind: 'barrel' },
+      { x: 5290, y: Y - 104, kind: 'crate' },
+    ],
+    seesaws: [
+      { x: 4460, y: Y - 165, w: 225, h: 18 },
     ],
   };
 }
@@ -849,6 +934,24 @@ export function appendEndlessChunk(level) {
   level.endlessCursorX = startX + width;
   level.endlessChunkCount++;
 
+  if (kind === 0 || kind === 1 || kind === 5 || kind === 6) {
+    if (Math.random() < 0.7) {
+      const pKind = Math.random() < 0.38 ? 'tire' : (Math.random() < 0.5 ? 'barrel' : 'crate');
+      const pw = pKind === 'tire' ? 36 : (pKind === 'barrel' ? 30 : 34);
+      const ph = pKind === 'tire' ? 36 : (pKind === 'barrel' ? 38 : 34);
+      level.props.push({
+        id: `epr_${Math.random().toString(36).slice(2, 8)}`,
+        kind: pKind, w: pw, h: ph,
+        x: startX + 160 + Math.random() * Math.max(80, width - 300),
+        y: Y - ph,
+        vx: 0, vy: 0, ang: 0, angVel: 0,
+        bounce: pKind === 'tire' ? 0.72 : (pKind === 'barrel' ? 0.48 : 0.34),
+        mass: pKind === 'tire' ? 0.85 : (pKind === 'barrel' ? 1.1 : 1.0),
+        hitCooldown: 0, grounded: false, smashClouted: false,
+      });
+    }
+  }
+
   const cutoff = level.endlessCursorX - 2800;
   if (level.platforms.length > 26) {
     level.platforms = level.platforms.filter((p) => p.x + p.w > cutoff);
@@ -861,6 +964,7 @@ export function appendEndlessChunk(level) {
     level.ballSpawners = level.ballSpawners.filter((sp) => sp.x > cutoff);
     level.coins = level.coins.filter((c) => !c.collected && c.x > cutoff);
     level.puddles = level.puddles.filter((pd) => pd.x > cutoff);
+    level.props = level.props.filter((pr) => pr.x > cutoff && pr.y < level.killY + 220);
   }
 }
 

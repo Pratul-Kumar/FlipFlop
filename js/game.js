@@ -1,6 +1,8 @@
 import {
   loadSave,
   persistSave,
+  exportSavePayload,
+  sanitizeImportedSave,
   addTombstone,
   getMedalForTime,
   computeStarRating,
@@ -20,15 +22,15 @@ import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter }
 import { renderWorld } from './renderer.js';
 import { GraphicsAssets } from './graphics.js';
 
-// Physics constants
+// Physics constants (tuned for comfortable, readable control — not overly fast!)
 const BASE_GRAVITY = 1650;
-const RUN_SPEED = 325;
-const GROUND_ACCEL = 2350;
-const GROUND_FRICTION = 2100;
-const ICE_ACCEL = 640;
-const ICE_FRICTION = 180;
-const AIR_ACCEL = 1550;
-const JUMP_VY = -645;
+const RUN_SPEED = 275;
+const GROUND_ACCEL = 1750;
+const GROUND_FRICTION = 1950;
+const ICE_ACCEL = 490;
+const ICE_FRICTION = 190;
+const AIR_ACCEL = 1220;
+const JUMP_VY = -630;
 const COYOTE_TIME = 0.12;
 const JUMP_BUFFER = 0.12;
 const MAX_HP = 100;
@@ -37,36 +39,41 @@ const MAX_PARTICLES = 120;
 const MAX_CALLOUTS = 16;
 
 const WIN_VERDICTS = [
-  'Barely legal engineering survived!',
-  'Certified Flip Flop Legend!',
-  'The mayor wants to hire your ankles.',
+  'JALWA HAI HAMARA! Pure legend.',
+  'SHABAASH BETA, BOHOT BADHIYA!',
+  'MIRACLE! MIRACLE! Barely survived!',
   'Physics filed a formal complaint.',
   'Style points: 1,000,000 / 10.',
   'Zero dignity lost. Okay maybe 30%.',
+  'OG Wobble Legend — engineering failed!',
 ];
 
-const LOW_HP_VERDICT = 'Crossed the line on ONE PIXEL of hope!';
+const LOW_HP_VERDICT = 'MAUT KO CHHU KE TAKK SE WAPAS! (1 PX hero!)';
 
 const DEATH_CAPTIONS = [
+  'ARRE BHAI BHAI BHAI!',
+  'GAME KHATAM, TATA, BYE-BYE!',
   'SKILL ISSUE',
+  'KYUN NAHI HO RAHI JUMPING?',
+  'ABBA NAHI MANENGE',
+  'ARRE DEVA!',
   'BRO THOUGHT HE COULD FLY',
-  'MISSION FAILED',
-  'CERTIFIED IDIOT',
-  'TOUCH GRASS',
-  "HE'S COOKED",
+  'YE TOH HADD HO GAYI',
   'EMOTIONAL DAMAGE',
+  'KAUN HAI YE LOG?!',
+  'TOUCH GRASS',
   'CLIP THAT',
 ];
 
 const FAIL_CAUSES = {
-  hammer: { cause: 'Cause of Death: Giant Hammer YEET', tomb: 'Launched into orbit' },
-  banana: { cause: 'Cause of Death: Embarrassing Banana', tomb: 'Betrayed by a banana' },
-  ball: { cause: 'Cause of Death: Unlicensed Rolling Sphere', tomb: 'Flattened by a ball' },
-  cart: { cause: 'Cause of Death: Rogue Shopping Cart', tomb: 'Lost to a shopping cart' },
-  cone: { cause: 'Cause of Death: Lost a 1v1 to a Cone', tomb: 'Lost a 1v1 to a cone' },
-  puddle: { cause: 'Cause of Death: Pigeon Ambush', tomb: 'Slipped on pigeon juice' },
-  pit: { cause: 'Cause of Death: Forgot Gravity Exists', tomb: 'Found the bottom' },
-  wall: { cause: 'Cause of Death: Face-First Wall Incident', tomb: 'Smacked a comedy wall' },
+  hammer: { cause: 'Cause: Hammer ne seedha orbit bhej diya!', tomb: 'Arre deva! Hammer!' },
+  banana: { cause: 'Cause: Kela ne aukat dikha di (Banana Slip)', tomb: 'Phisal gaya bechara' },
+  ball: { cause: 'Cause: Unlicensed Rolling Sphere', tomb: 'Seh lenge thoda...' },
+  cart: { cause: 'Cause: Rogue Shopping Cart ne uda diya!', tomb: 'Cart se takkar' },
+  cone: { cause: 'Cause: Traffic Cone se 1v1 haar gaya!', tomb: 'Cone ne hara diya' },
+  puddle: { cause: 'Cause: Kabootar (Pigeon) Ambush!', tomb: 'Pigeon ne prank kiya' },
+  pit: { cause: 'Cause: Thik hai bhai, chalta hu (Fell in Pit)', tomb: 'Tata bye-bye!' },
+  wall: { cause: 'Cause: Deewar se sidha DHADAAAM!', tomb: 'Wall bounce fail' },
 };
 
 const SVG_SFX_ON = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>';
@@ -117,6 +124,7 @@ const screenWardrobe = document.getElementById('screen-wardrobe');
 const screenPause = document.getElementById('screen-pause');
 const screenWin = document.getElementById('screen-win');
 const screenFail = document.getElementById('screen-fail');
+const screenIntro = document.getElementById('screen-intro');
 
 // Save, Audio, Textures & Daily Curse
 const save = loadSave();
@@ -177,7 +185,8 @@ const game = {
   distance: 0,
   time: 0,
   hitstop: 0,
-  deathFreeze: { timer: 0, caption: 'SKILL ISSUE', pendingFailAfter: false },
+  damageFlash: 0,
+  deathFreeze: { timer: 0, caption: 'SKILL ISSUE', reason: '', pendingFailAfter: false },
   chaosChain: [],
   chaosTimer: 0,
   chaosToastTimer: 0,
@@ -274,9 +283,34 @@ function isTouchLikely() {
 function updateAudioIcons() {
   const sfxHtml = save.sfxMuted ? SVG_SFX_OFF : SVG_SFX_ON;
   const musHtml = save.musicMuted ? SVG_MUSIC_OFF : SVG_MUSIC_ON;
-  document.getElementById('btn-mute').innerHTML = sfxHtml;
-  document.getElementById('btn-title-sfx').innerHTML = sfxHtml;
-  document.getElementById('btn-title-music').innerHTML = musHtml;
+  const sfxIds = ['btn-mute', 'btn-title-sfx'];
+  sfxIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = sfxHtml;
+    el.classList.toggle('is-muted', save.sfxMuted);
+    el.classList.toggle('is-on', !save.sfxMuted);
+    el.title = save.sfxMuted ? 'SFX: OFF (click to turn ON)' : 'SFX: ON (click to mute)';
+  });
+  const musEl = document.getElementById('btn-title-music');
+  if (musEl) {
+    musEl.innerHTML = musHtml;
+    musEl.classList.toggle('is-muted', save.musicMuted);
+    musEl.classList.toggle('is-on', !save.musicMuted);
+    musEl.title = save.musicMuted ? 'Music: OFF (click to turn ON)' : 'Music: ON (click to mute)';
+  }
+  const pMus = document.getElementById('btn-pause-music');
+  if (pMus) {
+    pMus.textContent = save.musicMuted ? 'Music: OFF' : 'Music: ON';
+    pMus.classList.toggle('is-muted', save.musicMuted);
+    pMus.classList.toggle('is-on', !save.musicMuted);
+  }
+  const pSfx = document.getElementById('btn-pause-sfx');
+  if (pSfx) {
+    pSfx.textContent = save.sfxMuted ? 'SFX: OFF' : 'SFX: ON';
+    pSfx.classList.toggle('is-muted', save.sfxMuted);
+    pSfx.classList.toggle('is-on', !save.sfxMuted);
+  }
 }
 
 function updateCursedUI() {
@@ -380,6 +414,7 @@ function loadDemoScene() {
   game.player = createCharacterState(game.level.spawn.x, game.level.spawn.y);
   game.respawnPoint = { ...game.level.spawn };
   clearPools();
+  game.damageFlash = 0;
   game.deathFreeze.timer = 0;
   game.deathFreeze.pendingFailAfter = false;
   game.hp = MAX_HP;
@@ -410,6 +445,7 @@ function startRun(mode, levelIndex = 0) {
   game.elapsed = 0;
   game.distance = 0;
   game.hitstop = 0;
+  game.damageFlash = 0;
   game.deathFreeze.timer = 0;
   game.deathFreeze.pendingFailAfter = false;
   game.chaosChain.length = 0;
@@ -443,8 +479,12 @@ function setScreen(name) {
   screenPause.classList.toggle('hidden', name !== 'paused');
   screenWin.classList.toggle('hidden', name !== 'win');
   screenFail.classList.toggle('hidden', name !== 'fail');
+  screenIntro.classList.toggle('hidden', name !== 'intro');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
+  if (name !== 'playing') {
+    chaosToast.classList.add('hidden');
+  }
   if (name === 'paused') {
     sound.stopMusic();
   } else if (name === 'playing' && !save.musicMuted && sound.unlocked && !document.hidden) {
@@ -549,11 +589,12 @@ function flushChaosChain() {
 }
 
 // ==================== SKIPPABLE DRAMATIC FREEZE-FRAME ====================
-function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null) {
+function triggerDramaticFreeze(pendingFailAfter = false, forceCaption = null, reason = '') {
   const caption = forceCaption || DEATH_CAPTIONS[game.captionCursor % DEATH_CAPTIONS.length];
   game.captionCursor++;
   game.deathFreeze.timer = 0.55;
   game.deathFreeze.caption = caption;
+  game.deathFreeze.reason = reason;
   game.deathFreeze.pendingFailAfter = pendingFailAfter;
   sound.playVineBoom();
 }
@@ -612,17 +653,19 @@ function hurtPlayer(amount, reasonKey, knockX, knockY, ragdollSec = 0.65, callou
   game.bonks++;
   save.totalBonks++;
   game.hp = Math.max(0, game.hp - amount);
+  game.damageFlash = 1.0;
   addChaosEvent(chaosLabel, reasonKey === 'hammer' ? 120 : 80);
   spawnCallout(p.x + p.w * 0.5, p.y - 22, calloutText, reasonKey === 'banana' ? '#fde047' : '#ff5d6c', 26);
+  spawnCallout(p.x + p.w * 0.5, p.y - 54, `-${amount} HP`, '#ff4d63', 20);
   spawnRing(p.x + p.w * 0.5, p.y + p.h * 0.5, 32, '#fff');
   spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.5, 10, { shape: 'star', size: 6 });
 
   if (game.hp <= 0) {
     flushChaosChain();
     addTombstone(save, game.level.id, Math.max(40, p.x + p.w * 0.5), game.level.finishY || (p.y + p.h), info.tomb);
-    triggerDramaticFreeze(true);
+    triggerDramaticFreeze(true, null, `${info.cause} (0 HP left)`);
   } else if (reasonKey === 'hammer') {
-    triggerDramaticFreeze(false);
+    triggerDramaticFreeze(false, null, `${info.cause} (-${amount} HP)`);
   }
 }
 
@@ -698,6 +741,8 @@ function stepSimulation(dt) {
     }
     return;
   }
+
+  if (game.damageFlash > 0) game.damageFlash = Math.max(0, game.damageFlash - dt * 3.2);
 
   if (game.hitstop > 0) {
     game.hitstop -= dt;
@@ -877,25 +922,183 @@ function stepSimulation(dt) {
     }
   }
 
+  const simGrav = getCurrentGravity();
   for (let i = game.level.balls.length - 1; i >= 0; i--) {
     const ball = game.level.balls[i];
     ball.age += dt;
-    ball.vy += BASE_GRAVITY * 0.78 * dt;
+    ball.vy += simGrav * 0.78 * dt;
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
     ball.rot += (ball.vx / ball.r) * dt;
     for (let j = 0; j < game.level.platforms.length; j++) {
       const plat = game.level.platforms[j];
-      if (plat.crumbled || plat.type === 'wall') continue;
+      if (plat.crumbled) continue;
+      if (plat.type === 'wall') {
+        if (circleRectOverlap(ball.x, ball.y, ball.r, plat.x, plat.y, plat.w, plat.h)) {
+          ball.vx = -ball.vx * 0.85;
+          ball.x += Math.sign(ball.vx) * 6;
+        }
+        continue;
+      }
       if (
         ball.x + ball.r > plat.x && ball.x - ball.r < plat.x + plat.w &&
         ball.y + ball.r > plat.y && ball.y - ball.r < plat.y + 34 && ball.vy >= 0
       ) {
         ball.y = plat.y - ball.r;
-        ball.vy = ball.kind === 'beach' ? -Math.max(180, Math.abs(ball.vy) * 0.68) : -Math.abs(ball.vy) * 0.25;
+        const e = ball.kind === 'beach' ? 0.74 : (ball.kind === 'cart' ? 0.34 : 0.42);
+        ball.vy = ball.kind === 'beach'
+          ? -Math.max(200, Math.abs(ball.vy) * e)
+          : (Math.abs(ball.vy) > 90 ? -Math.abs(ball.vy) * e : 0);
+      }
+    }
+    // Swinging hammers swat rolling balls & carts across the screen!
+    for (let hi = 0; hi < game.level.hammers.length; hi++) {
+      const hm = game.level.hammers[hi];
+      const hx = hm.x - Math.sin(hm.angle) * hm.length;
+      const hy = hm.y + Math.cos(hm.angle) * hm.length;
+      const dx = ball.x - hx;
+      const dy = ball.y - hy;
+      if (dx * dx + dy * dy < (ball.r + 26) * (ball.r + 26)) {
+        const swingVel = (hm.angle - hm.prevAngle) / dt;
+        const dir = swingVel === 0 ? Math.sign(dx || 1) : -Math.sign(swingVel);
+        ball.vx = dir * 560;
+        ball.vy = -340;
+        spawnParticles(ball.x, ball.y, 6, { colors: ['#fde047', '#fff'], size: 4.5, life: 0.35 });
       }
     }
     if (ball.age > ball.maxAge || ball.y > game.level.killY + 180) game.level.balls.splice(i, 1);
+  }
+
+  // Elastic Ball-to-Ball momentum exchange!
+  for (let i = 0; i < game.level.balls.length; i++) {
+    const a = game.level.balls[i];
+    for (let j = i + 1; j < game.level.balls.length; j++) {
+      const b = game.level.balls[j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const minD = a.r + b.r;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > 0.01 && distSq < minD * minD) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = (minD - dist) * 0.5;
+        a.x -= nx * overlap; a.y -= ny * overlap;
+        b.x += nx * overlap; b.y += ny * overlap;
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const vn = rvx * nx + rvy * ny;
+        if (vn < 0) {
+          const imp = -1.72 * vn * 0.5;
+          a.vx -= imp * nx; a.vy -= imp * ny;
+          b.vx += imp * nx; b.vy += imp * ny;
+        }
+      }
+    }
+  }
+
+  // Dynamic Knockable Physics Props (crates, barrels, bouncy tires!)
+  if (game.level.props) {
+    for (let i = game.level.props.length - 1; i >= 0; i--) {
+      const pr = game.level.props[i];
+      if (pr.hitCooldown > 0) pr.hitCooldown -= dt;
+      const prevPy = pr.y;
+      const prevPx = pr.x;
+      pr.vy = Math.min(980, pr.vy + simGrav * dt);
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      pr.ang += pr.angVel * dt;
+      pr.grounded = false;
+
+      // Collide prop against platforms & walls
+      for (let j = 0; j < game.level.platforms.length; j++) {
+        const plat = game.level.platforms[j];
+        if (plat.crumbled) continue;
+        if (rectOverlap(pr.x, pr.y, pr.w, pr.h, plat.x, plat.y, plat.w, plat.h)) {
+          if (plat.type === 'wall' || (prevPy + pr.h > plat.y + 16 && (prevPx + pr.w <= plat.x + 12 || prevPx >= plat.x + plat.w - 12))) {
+            if (prevPx + pr.w <= plat.x + 14) { pr.x = plat.x - pr.w; pr.vx = -Math.abs(pr.vx) * 0.6; }
+            else { pr.x = plat.x + plat.w; pr.vx = Math.abs(pr.vx) * 0.6; }
+            pr.angVel *= -0.7;
+          } else if (pr.vy >= 0 && prevPy + pr.h <= plat.y + 24) {
+            pr.y = plat.y - pr.h;
+            if (pr.vy > 190) {
+              pr.vy = -pr.vy * pr.bounce;
+              pr.angVel = pr.vx * 0.025;
+              spawnParticles(pr.x + pr.w * 0.5, pr.y + pr.h, 3, {
+                colors: ['#fde68a', '#cbd5e1'], minSpeed: 30, maxSpeed: 95, lift: 20, size: 3.5, life: 0.28,
+              });
+            } else {
+              pr.vy = 0;
+              pr.grounded = true;
+              const isIce = plat.type === 'ice';
+              pr.vx *= isIce ? 0.985 : 0.86;
+              if (Math.abs(pr.vx) < 8) pr.vx = 0;
+              if (pr.kind === 'tire') {
+                pr.angVel = pr.vx / (pr.w * 0.5);
+              } else {
+                // Settle flat onto faces nicely
+                const snap = Math.round(pr.ang / (Math.PI * 0.5)) * (Math.PI * 0.5);
+                pr.ang += (snap - pr.ang) * Math.min(1, dt * 10);
+                pr.angVel *= 0.7;
+              }
+            }
+          }
+        }
+      }
+
+      // Hammers smash props across the screen!
+      const prCx = pr.x + pr.w * 0.5;
+      const prCy = pr.y + pr.h * 0.5;
+      for (let hi = 0; hi < game.level.hammers.length; hi++) {
+        const hm = game.level.hammers[hi];
+        const hx = hm.x - Math.sin(hm.angle) * hm.length;
+        const hy = hm.y + Math.cos(hm.angle) * hm.length;
+        if (circleRectOverlap(hx, hy, 28, pr.x, pr.y, pr.w, pr.h) && pr.hitCooldown <= 0) {
+          pr.hitCooldown = 0.45;
+          const swingVel = (hm.angle - hm.prevAngle) / dt;
+          const dir = swingVel === 0 ? Math.sign(prCx - hx || 1) : -Math.sign(swingVel);
+          pr.vx = dir * (580 / pr.mass);
+          pr.vy = -440 / pr.mass;
+          pr.angVel = dir * 14;
+          spawnParticles(prCx, prCy, 7, { colors: ['#fde047', '#fb923c', '#fff'], size: 4.5, life: 0.4 });
+          if (!game.demoMode && !pr.smashClouted) {
+            pr.smashClouted = true;
+            addChaosEvent('Prop Smash', 35);
+            spawnCallout(prCx, pr.y - 14, 'YEET!', '#fde047', 20);
+          }
+        }
+      }
+
+      // Balls & shopping carts plow through props!
+      for (let bi = 0; bi < game.level.balls.length; bi++) {
+        const ball = game.level.balls[bi];
+        if (circleRectOverlap(ball.x, ball.y, ball.r, pr.x, pr.y, pr.w, pr.h) && pr.hitCooldown <= 0) {
+          pr.hitCooldown = 0.35;
+          const dir = Math.sign(prCx - ball.x || ball.vx || -1);
+          pr.vx = dir * Math.max(280, Math.abs(ball.vx) * 1.25);
+          pr.vy = -290;
+          pr.angVel = dir * 11;
+          ball.vx *= 0.85;
+          spawnParticles(prCx, prCy, 5, { colors: ['#fde047', '#cbd5e1'], size: 4, life: 0.32 });
+        }
+      }
+
+      if (pr.y > game.level.killY + 240) {
+        game.level.props.splice(i, 1);
+      }
+    }
+  }
+
+  // Tilting Seesaw Plank spring-damper recovery!
+  if (game.level.seesaws) {
+    for (let i = 0; i < game.level.seesaws.length; i++) {
+      const sw = game.level.seesaws[i];
+      // Restoring spring toward level + angular damping
+      sw.angVel += (-sw.angle * 16 - sw.angVel * 5.2) * dt;
+      sw.angle += sw.angVel * dt;
+      if (sw.angle > sw.maxAngle) { sw.angle = sw.maxAngle; sw.angVel *= -0.35; }
+      if (sw.angle < -sw.maxAngle) { sw.angle = -sw.maxAngle; sw.angVel *= -0.35; }
+    }
   }
 
   if (game.screen === 'playing' || game.screen === 'title') {
@@ -1060,7 +1263,7 @@ function updatePlayer(dt) {
       }
       if (movingFast && plat.type === 'wall') {
         if (!game.demoMode) sound.playWallSmack();
-        spawnCallout(p.x + p.w * 0.5, p.y, 'SMACK!', '#ff5d6c', 26);
+        spawnCallout(p.x + p.w * 0.5, p.y, 'DHADAAAM!', '#ff5d6c', 26);
         game.camera.shake = Math.min(14, game.camera.shake + 7);
         triggerSquash(p, 0.62, 1.45);
         p.ragdollTimer = Math.max(p.ragdollTimer, 0.45);
@@ -1169,6 +1372,75 @@ function updatePlayer(dt) {
     }
   }
 
+  // Tilting Seesaw Planks: torque from player weight + slope gravity slide!
+  if (game.level.seesaws) {
+    for (let i = 0; i < game.level.seesaws.length; i++) {
+      const sw = game.level.seesaws[i];
+      const hw = sw.w * 0.5;
+      const dx = pcx - sw.x;
+      if (Math.abs(dx) <= hw + 10) {
+        const surfY = sw.y - sw.h * 0.5 + Math.tan(sw.angle) * dx;
+        const footNow = p.y + p.h;
+        if (p.vy >= 0 && footNow >= surfY - 8 && footNow <= surfY + 26) {
+          p.y = surfY - p.h;
+          if (!wasGrounded && prevVy > 220) {
+            // Landing impact gives the seesaw an extra dramatic dip!
+            sw.angVel += (dx / hw) * Math.min(4.5, prevVy * 0.008);
+            triggerSquash(p, 1.24, 0.8);
+            if (!game.demoMode) sound.playLand(false);
+          }
+          p.vy = 0;
+          p.grounded = true;
+          // Continuous gravity torque proportional to lever arm distance
+          sw.angVel += (dx / hw) * 4.8 * dt;
+          // Slope gravity pushes the player down the tilted plank!
+          p.vx += Math.sin(sw.angle) * 620 * dt;
+        }
+      }
+    }
+  }
+
+  // Knockable Physics Props: kick, push & bounce on top of crates/barrels/tires!
+  if (game.level.props) {
+    for (let i = 0; i < game.level.props.length; i++) {
+      const pr = game.level.props[i];
+      if (!rectOverlap(p.x, p.y, p.w, p.h, pr.x, pr.y, pr.w, pr.h)) continue;
+      const prCx = pr.x + pr.w * 0.5;
+      const footNow = p.y + p.h;
+      // Landing on top of prop: bouncy hop off tire or ride crate!
+      if (p.vy >= 0 && prevBottom <= pr.y + 18) {
+        p.y = pr.y - p.h;
+        if (pr.kind === 'tire' && p.vy > 140) {
+          p.vy = -Math.max(460, p.vy * 0.92);
+          p.grounded = false;
+          triggerSquash(p, 0.78, 1.28);
+          if (!game.demoMode) sound.playBoing();
+          spawnCallout(prCx, pr.y - 16, 'BOING!', '#fde047', 20);
+        } else {
+          p.vy = 0;
+          p.grounded = true;
+          pr.vx += p.vx * 0.12;
+        }
+      } else {
+        // Side kick / momentum transfer!
+        const dir = pcx < prCx ? 1 : -1;
+        const kickSpeed = Math.max(210, Math.abs(p.vx) * 1.38) / pr.mass;
+        pr.vx = dir * kickSpeed;
+        pr.vy = Math.min(pr.vy, -135 - Math.abs(p.vx) * 0.25);
+        pr.angVel = dir * (6 + Math.abs(p.vx) * 0.02);
+        pr.x += dir * 6;
+        p.vx *= 0.84;
+        if (!game.demoMode && pr.hitCooldown <= 0) {
+          pr.hitCooldown = 0.22;
+          sound.playLand(false);
+          spawnParticles(prCx, pr.y + pr.h * 0.5, 4, {
+            colors: ['#fde68a', '#cbd5e1'], minSpeed: 40, maxSpeed: 120, lift: 35, size: 3.5, life: 0.25,
+          });
+        }
+      }
+    }
+  }
+
   for (let i = 0; i < game.level.trampolines.length; i++) {
     const t = game.level.trampolines[i];
     if (rectOverlap(p.x, p.y, p.w, p.h, t.x - 4, t.y - 6, t.w + 8, t.h + 6) && p.vy >= -80) {
@@ -1230,7 +1502,7 @@ function updatePlayer(dt) {
       p.expression = 'surprised';
       p.lastFailReason = FAIL_CAUSES.banana.cause;
       triggerSquash(p, 1.35, 0.72);
-      spawnCallout(pcx, p.y - 24, doubleSlip ? 'MEGA SLIP!' : 'WHOOPS!', '#fde047', 26);
+      spawnCallout(pcx, p.y - 24, doubleSlip ? 'MEGA PHISAL!' : 'PHISAL GAYA!', '#fde047', 26);
       spawnParticles(b.x, b.y - 8, 8, {
         colors: ['#fde047', '#fff'], minSpeed: 60, maxSpeed: 200, lift: 90, size: 5, shape: 'star',
       });
@@ -1269,11 +1541,13 @@ function updatePlayer(dt) {
 
   for (let i = 0; i < game.level.hammers.length; i++) {
     const hm = game.level.hammers[i];
-    const hx = hm.x + Math.sin(hm.angle) * hm.length;
+    // Canvas ctx.rotate(+angle) maps (0, +length) -> (-length*sin(angle), +length*cos(angle))!
+    const hx = hm.x - Math.sin(hm.angle) * hm.length;
     const hy = hm.y + Math.cos(hm.angle) * hm.length;
-    if (circleRectOverlap(hx, hy, hm.headW * 0.44, p.x, p.y, p.w, p.h) && p.invulnTimer <= 0) {
+    if (circleRectOverlap(hx, hy, 25, p.x, p.y, p.w, p.h) && p.invulnTimer <= 0) {
       const swingVel = (hm.angle - hm.prevAngle) / dt;
-      const dir = swingVel === 0 ? (pcx < hx ? -1 : 1) : Math.sign(swingVel);
+      // Increasing angle swings the mallet LEFT (-x), decreasing swings RIGHT (+x)
+      const dir = swingVel === 0 ? (pcx < hx ? -1 : 1) : -Math.sign(swingVel);
       if (!game.demoMode) { sound.playBonk(); game.hitstop = 0.055; }
       hurtPlayer(28, 'hammer', dir * 680, -490, 0.85, 'YEET!', 'Hammer Hit');
     }
@@ -1332,7 +1606,7 @@ function updatePlayer(dt) {
       spawnParticles(game.level.fakeFinish.x, game.level.fakeFinish.y - 90, 12, {
         colors: ['#d4a373', '#e9c499', '#ff2a5f'], minSpeed: 60, maxSpeed: 220, lift: 90, size: 5,
       });
-      spawnCallout(game.level.fakeFinish.x, game.level.fakeFinish.y - 155, 'SIKE!', '#ff2a5f', 32);
+      spawnCallout(game.level.fakeFinish.x, game.level.fakeFinish.y - 155, 'ARRE RUK!', '#ff2a5f', 32);
     }
   }
 
@@ -1345,14 +1619,16 @@ function updatePlayer(dt) {
       save.totalFalls++;
       game.hp = Math.max(0, game.hp - 34);
       game.bonks++;
+      game.damageFlash = 1.0;
       p.lastFailReason = FAIL_CAUSES.pit.cause;
       addChaosEvent('Gravity Won', 70);
       if (game.hp <= 0) {
         flushChaosChain();
         addTombstone(save, game.level.id, Math.max(40, game.respawnPoint.x + 120), game.level.finishY || 460, FAIL_CAUSES.pit.tomb);
-        triggerDramaticFreeze(true);
+        triggerDramaticFreeze(true, null, `${FAIL_CAUSES.pit.cause} (0 HP left)`);
       } else {
         respawnAtCheckpoint();
+        spawnCallout(p.x + p.w * 0.5, p.y - 54, '-34 HP (PIT)', '#ff4d63', 20);
       }
     }
   }
@@ -1655,6 +1931,7 @@ function frame(ts) {
     tombstones: getCombinedTombstones(),
     cursedModifier: activeCurse(),
     deathFreeze: game.deathFreeze,
+    damageFlash: game.damageFlash,
     assets: graphicsAssets,
     quality: getQuality(),
   });
@@ -1796,6 +2073,11 @@ function renderModesUI() {
     tile.addEventListener('click', () => startRun(game.pickerMode, lv.id));
     grid.appendChild(tile);
   }
+
+  const recEl = document.getElementById('modes-records-text');
+  if (recEl) {
+    recEl.textContent = `Records: ${save.coins} coins • ${save.clearedLevels.length}/${LEVEL_META.length} levels • ${save.endlessBest}m best • ${save.totalClout} clout • ${save.totalBonks} bonks`;
+  }
 }
 
 // ==================== INPUT BINDINGS ====================
@@ -1832,8 +2114,17 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') { toggleSfx(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (game.screen === 'intro') { dismissIntro(false); return; }
     if (game.screen === 'playing') setScreen('paused');
     else if (game.screen === 'paused') setScreen('playing');
+    return;
+  }
+  if (e.code === 'Slash' && e.shiftKey && (game.screen === 'title' || game.screen === 'paused')) {
+    openIntro(game.screen);
+    return;
+  }
+  if (game.screen === 'intro' && (e.code === 'Enter' || e.code === 'Space')) {
+    dismissIntro(true);
     return;
   }
   if (e.code === 'KeyR' && (game.screen === 'playing' || game.screen === 'fail' || game.screen === 'win')) {
@@ -1885,24 +2176,94 @@ bindTouchBtn('touch-jump', 'jump');
 
 // ==================== BUTTON WIRING ====================
 function toggleSfx() {
-  sound.unlock();
   save.sfxMuted = !save.sfxMuted;
   sound.setSfxMuted(save.sfxMuted);
+  sound.unlock(true);
+  if (!save.sfxMuted) sound.playClick();
   persistSave(save);
   updateAudioIcons();
 }
 
 function toggleMusic() {
-  sound.unlock();
   save.musicMuted = !save.musicMuted;
   sound.setMusicMuted(save.musicMuted);
+  sound.unlock(true);
+  if (!save.musicMuted) {
+    sound.startMusic(true);
+  }
   persistSave(save);
   updateAudioIcons();
 }
 
+function setBackupStatus(msg, kind = '') {
+  const el = document.getElementById('save-backup-status');
+  if (el) {
+    el.textContent = msg;
+    el.className = `save-backup-note${kind ? ` ${kind}` : ''}`;
+  }
+  const rec = document.getElementById('modes-records-text');
+  if (rec && kind) {
+    rec.textContent = msg;
+    setTimeout(() => { if (game.screen === 'modes') renderModesUI(); }, 2200);
+  }
+}
+
+function exportSaveJson() {
+  try {
+    const json = exportSavePayload(save);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'flip-flop-city-save.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackupStatus('Backup downloaded! (flip-flop-city-save.json)', 'ok');
+    sound.playClick();
+  } catch {
+    setBackupStatus('Could not export save file.', 'err');
+  }
+}
+
+function handleImportSaveFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const cleaned = sanitizeImportedSave(String(reader.result || ''));
+      Object.assign(save, cleaned);
+      persistSave(save);
+      sound.setSfxMuted(save.sfxMuted);
+      sound.setMusicMuted(save.musicMuted);
+      updateAudioIcons();
+      updateQualityUI();
+      updateCursedUI();
+      updateCoinDisplays();
+      if (game.screen === 'modes') renderModesUI();
+      if (game.screen === 'wardrobe') renderWardrobeUI();
+      resizeCanvas();
+      setBackupStatus(`Loaded ${save.coins} coins & ${save.clearedLevels.length} levels!`, 'ok');
+      sound.playBuy();
+    } catch {
+      setBackupStatus('Invalid save file — pick a Flip Flop City JSON backup.', 'err');
+    }
+  };
+  reader.onerror = () => setBackupStatus('Could not read that file.', 'err');
+  reader.readAsText(file);
+}
+
+const importInputEl = document.getElementById('input-import-save');
+document.getElementById('btn-export-save').addEventListener('click', exportSaveJson);
+document.getElementById('btn-modes-export-save').addEventListener('click', exportSaveJson);
+document.getElementById('btn-import-save').addEventListener('click', () => { importInputEl.value = ''; importInputEl.click(); });
+document.getElementById('btn-modes-import-save').addEventListener('click', () => { importInputEl.value = ''; importInputEl.click(); });
+importInputEl.addEventListener('change', (e) => handleImportSaveFile(e.target.files?.[0]));
+
 document.getElementById('btn-mute').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-sfx').addEventListener('click', toggleSfx);
 document.getElementById('btn-title-music').addEventListener('click', toggleMusic);
+document.getElementById('btn-pause-sfx').addEventListener('click', toggleSfx);
+document.getElementById('btn-pause-music').addEventListener('click', toggleMusic);
 document.getElementById('btn-hud-gfx').addEventListener('click', cycleQuality);
 document.getElementById('btn-title-gfx').addEventListener('click', cycleQuality);
 document.querySelectorAll('[data-quality-btn]').forEach((btn) => {
@@ -2008,11 +2369,37 @@ document.getElementById('btn-win-menu').addEventListener('click', () => { sound.
 document.getElementById('btn-fail-retry').addEventListener('click', () => startRun(game.mode, game.levelIndex));
 document.getElementById('btn-fail-menu').addEventListener('click', () => { sound.playClick(); loadDemoScene(); updateCoinDisplays(); setScreen('title'); });
 
+function openIntro(fromScreen) {
+  sound.unlock();
+  sound.playClick();
+  game.returnScreenFromModal = fromScreen;
+  setScreen('intro');
+}
+
+function dismissIntro(goPlay = false) {
+  sound.unlock();
+  sound.playClick();
+  save.introSeen = true;
+  persistSave(save);
+  if (goPlay) {
+    const nextLv = game.mode === 'endless' ? 0 : Math.min(LEVEL_META.length - 1, save.clearedLevels.length);
+    startRun(game.mode, nextLv);
+  } else {
+    setScreen(game.returnScreenFromModal || 'title');
+  }
+}
+
+document.getElementById('btn-title-help').addEventListener('click', () => openIntro('title'));
+document.getElementById('btn-pause-help').addEventListener('click', () => openIntro('paused'));
+document.getElementById('btn-close-intro').addEventListener('click', () => dismissIntro(false));
+document.getElementById('btn-intro-menu').addEventListener('click', () => dismissIntro(false));
+document.getElementById('btn-intro-start').addEventListener('click', () => dismissIntro(true));
+
 // Boot!
 updateAudioIcons();
 updateQualityUI();
 updateCursedUI();
 updateCoinDisplays();
 loadDemoScene();
-setScreen('title');
+setScreen(save.introSeen ? 'title' : 'intro');
 startMainLoop();

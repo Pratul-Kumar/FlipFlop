@@ -15,7 +15,7 @@ export class SoundEngine {
     this.musicPlaying = false;
   }
 
-  unlock() {
+  unlock(skipMusicStart = false) {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -25,7 +25,7 @@ export class SoundEngine {
       this.ctx.resume().catch(() => {});
     }
     this.unlocked = true;
-    if (!this.musicMuted && !this.musicPlaying) {
+    if (!skipMusicStart && !this.musicMuted && !this.musicPlaying) {
       this.startMusic();
     }
   }
@@ -39,7 +39,7 @@ export class SoundEngine {
     if (muted) {
       this.stopMusic();
     } else if (this.unlocked) {
-      this.startMusic();
+      this.startMusic(true);
     }
   }
 
@@ -316,28 +316,68 @@ export class SoundEngine {
     this._tone('sine', 1318.5, 1318.5, 0.24, 0.2, 0.16);
   }
 
-  startMusic() {
+  // Original 100% copyright-free funny Desi Bhangra / Baraat comedy BGM!
+  // Features bouncy dholak/dhol groove + tumbi drone + goofy wedding-brass/harmonium melody.
+  startMusic(playImmediately = false) {
     if (this.musicPlaying || this.musicMuted) return;
     this.musicPlaying = true;
-    const melody = [
-      523.25, 0, 659.25, 587.33, 523.25, 0, 392.0, 0,
-      440.0, 0, 523.25, 493.88, 440.0, 0, 329.63, 0,
-      349.23, 0, 440.0, 523.25, 587.33, 0, 523.25, 440.0,
-      392.0, 0, 493.88, 587.33, 523.25, 0, 0, 0,
+    // Playful C-major/Mixolydian comic baraat riff (original composition, 0 = rest)
+    const lead = [
+      523.25, 0, 587.33, 659.25, 698.46, 0, 659.25, 587.33,
+      523.25, 587.33, 659.25, 0, 587.33, 0, 523.25, 0,
+      440.0, 0, 523.25, 587.33, 659.25, 0, 587.33, 523.25,
+      466.16, 0, 440.0, 392.0, 392.0, 466.16, 523.25, 0,
     ];
-    const bass = [
-      130.81, 0, 196.0, 0, 130.81, 0, 196.0, 0,
-      110.0, 0, 164.81, 0, 110.0, 0, 164.81, 0,
-      174.61, 0, 220.0, 0, 174.61, 0, 220.0, 0,
-      196.0, 0, 146.83, 0, 130.81, 0, 196.0, 0,
+    // Dhol pattern: 'B' = deep bass dham, 'T' = crisp high slap tin, 'S' = rim/ghungroo jingle
+    const dhol = [
+      'B', 'S', 'T', 'S', 'B', 'B', 'T', 'S',
+      'B', 'S', 'T', 'B', 'T', 'S', 'T', 'S',
+      'B', 'S', 'T', 'S', 'B', 'B', 'T', 'S',
+      'B', 'T', 'B', 'T', 'B', 'S', 'T', 'S',
     ];
-    this.musicTimer = setInterval(() => {
+    // Bouncy tumbi / punjabi drone alternation
+    const tumbi = [
+      261.63, 0, 261.63, 392.0, 261.63, 0, 329.63, 0,
+      233.08, 0, 233.08, 349.23, 233.08, 0, 293.66, 0,
+    ];
+
+    const tick = () => {
       if (this.musicMuted || !this.ctx || this.ctx.state !== 'running') return;
-      const idx = this.musicStep % melody.length;
-      if (melody[idx] > 0) this._tone('sine', melody[idx], melody[idx] * 0.995, 0.13, 0.042);
-      if (bass[idx] > 0) this._tone('triangle', bass[idx], bass[idx], 0.15, 0.048);
+      const idx = this.musicStep % lead.length;
+      const n = lead[idx];
+      if (n > 0) {
+        // Goofy buzzy harmonium/shehnai lead
+        this._kazooNote(n, 0.145, 0.055, 0, n * 1.008);
+        this._tone('triangle', n, n, 0.12, 0.04);
+      }
+
+      // Dhol percussion
+      const hit = dhol[idx];
+      if (hit === 'B') {
+        // Deep resonant dhol bayya boom
+        this._tone('sine', 135, 58, 0.16, 0.15);
+      } else if (hit === 'T') {
+        // Crisp tabla/dhol dayya slap
+        this._tone('triangle', 340, 175, 0.07, 0.085);
+        this._noise(0.055, 0.05, 1900);
+      } else if (hit === 'S') {
+        // Subtle ghungroo shaker
+        this._noise(0.03, 0.025, 4800);
+      }
+
+      // Tumbi drone bounce
+      const tb = tumbi[idx % tumbi.length];
+      if (tb > 0) {
+        this._tone('sawtooth', tb, tb * 0.99, 0.085, 0.022);
+      }
       this.musicStep++;
-    }, 175);
+    };
+
+    if (playImmediately && this.ctx && this.ctx.state === 'running') {
+      this._tone('sine', 135, 58, 0.15, 0.15);
+      this._kazooNote(523.25, 0.14, 0.07, 0, 587.33);
+    }
+    this.musicTimer = setInterval(tick, 155);
   }
 
   stopMusic() {

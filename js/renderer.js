@@ -166,6 +166,13 @@ export function renderWorld(ctx, w, h, state) {
     }
   }
 
+  // Tilting Physics Seesaw Planks!
+  if (level.seesaws) {
+    for (const sw of level.seesaws) {
+      if (visible(sw.x, sw.w)) drawSeesaw(ctx, sw, highFx);
+    }
+  }
+
   // Slippery pigeon splat puddles (with tiny dynamic sheen/reflection!)
   for (const pd of level.puddles) {
     if (visible(pd.x, pd.r + 20)) drawPuddle(ctx, pd, player, highFx);
@@ -203,6 +210,13 @@ export function renderWorld(ctx, w, h, state) {
   // Aggressive Traffic Cones (with Cascade 1 angled shadow!)
   for (const cn of level.cones) {
     if (visible(cn.x, 45)) drawAngryCone(ctx, cn, time, highFx);
+  }
+
+  // Dynamic Physics Props (crates, barrels, bouncy tires!)
+  if (level.props) {
+    for (const pr of level.props) {
+      if (visible(pr.x, pr.w + 20)) drawPhysicsProp(ctx, pr, highFx);
+    }
   }
 
   // Ball/Cart spawner pipes
@@ -271,7 +285,7 @@ export function renderWorld(ctx, w, h, state) {
 
   ctx.restore();
 
-  // Fast zero-stall desaturation overlay for Dramatic Death Card (replaces slow ctx.filter!)
+  // Fast zero-stall desaturation overlay for Dramatic Death Card
   if (deathFreeze && deathFreeze.timer > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'saturation';
@@ -279,6 +293,15 @@ export function renderWorld(ctx, w, h, state) {
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
     drawDramaticDeathCard(ctx, w, h, deathFreeze);
+  } else if (state.damageFlash > 0.01) {
+    // Crisp red edge flash when taking HP damage so hits are unmistakable!
+    ctx.save();
+    ctx.strokeStyle = `rgba(239, 68, 68, ${(state.damageFlash * 0.72).toFixed(3)})`;
+    ctx.lineWidth = 22;
+    ctx.strokeRect(0, 0, w, h);
+    ctx.fillStyle = `rgba(239, 68, 68, ${(state.damageFlash * 0.14).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
 }
 
@@ -391,11 +414,16 @@ function drawDramaticDeathCard(ctx, w, h, df) {
   ctx.textBaseline = 'middle';
   ctx.fillText(df.caption, 0, 2);
 
-  // Subtle non-blocking skip hint
+  // Clear cause-of-death reason + non-blocking skip hint
   ctx.rotate(0.045);
+  if (df.reason) {
+    ctx.font = '700 15px Fredoka, system-ui, sans-serif';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(df.reason, 0, fontSize * 0.94);
+  }
   ctx.font = '700 12px Nunito, system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillText('Tap or press any key to skip', 0, fontSize * 0.98);
+  ctx.fillText('Tap or press any key to skip', 0, fontSize * (df.reason ? 1.28 : 0.98));
   ctx.restore();
 }
 
@@ -957,10 +985,10 @@ function drawFakeFinish(ctx, ff, assets) {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#dc2626';
-    ctx.font = '700 15px Fredoka, system-ui, sans-serif';
+    ctx.font = '700 14px Fredoka, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('JK — 10 MORE METERS', 0, -107);
+    ctx.fillText('ARRE RUK! 10m AUR HAI', 0, -107);
     ctx.restore();
   }
 
@@ -1330,7 +1358,7 @@ function drawHammer(ctx, hm, assets, time) {
 
   // Cascade 1: Soft projected hammer head shadow on the floor below!
   if (assets) {
-    const hx = Math.sin(hm.angle) * hm.length;
+    const hx = -Math.sin(hm.angle) * hm.length;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.beginPath();
     ctx.ellipse(hx - 14, hm.length + 52, 34, 7, 0, 0, Math.PI * 2);
@@ -1698,3 +1726,129 @@ function drawCallouts(ctx, callouts) {
     ctx.restore();
   }
 }
+
+// ==================== PHYSICS PROPS & SEESAW PLANKS ====================
+function drawSeesaw(ctx, sw, highFx) {
+  ctx.save();
+  // Fulcrum base triangle
+  ctx.fillStyle = '#475569';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(sw.x, sw.y + 4);
+  ctx.lineTo(sw.x - 22, sw.y + 38);
+  ctx.lineTo(sw.x + 22, sw.y + 38);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Tilting plank
+  ctx.translate(sw.x, sw.y);
+  ctx.rotate(sw.angle);
+  if (highFx) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    ctx.beginPath();
+    ctx.roundRect(-sw.w * 0.5 - 3, -sw.h * 0.5 + 7, sw.w + 6, sw.h, 8);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#f59e0b';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(-sw.w * 0.5, -sw.h * 0.5, sw.w, sw.h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Caution grip stripes
+  ctx.fillStyle = '#fef08a';
+  ctx.fillRect(-sw.w * 0.42, -sw.h * 0.5 + 3, sw.w * 0.84, 5);
+  ctx.fillStyle = '#b45309';
+  for (let gx = -sw.w * 0.4; gx <= sw.w * 0.4; gx += 36) {
+    ctx.fillRect(gx - 5, -sw.h * 0.5 + 2, 10, sw.h - 4);
+  }
+
+  // Center pivot bolt
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(0, 0, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPhysicsProp(ctx, pr, highFx) {
+  const cx = pr.x + pr.w * 0.5;
+  const cy = pr.y + pr.h * 0.5;
+  ctx.save();
+  if (highFx && pr.grounded) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 5, pr.y + pr.h + 2, pr.w * 0.46, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.translate(cx, cy);
+  ctx.rotate(pr.ang || 0);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+
+  if (pr.kind === 'tire') {
+    const r = pr.w * 0.5;
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-3, -r * 0.85, 6, 4);
+    ctx.fillRect(-3, r * 0.85 - 4, 6, 4);
+  } else if (pr.kind === 'barrel') {
+    const hw = pr.w * 0.5;
+    const hh = pr.h * 0.5;
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh, pr.w, pr.h, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(-hw + 2, -6, pr.w - 4, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(-hw + 4, -hh + 3, 5, pr.h - 6);
+  } else {
+    // Chunky wooden physics crate
+    const hw = pr.w * 0.5;
+    const hh = pr.h * 0.5;
+    ctx.fillStyle = '#d97706';
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh, pr.w, pr.h, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-hw + 4, -hh + 4, pr.w - 8, pr.h - 8);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-hw + 4, -hh + 4);
+    ctx.lineTo(hw - 4, hh - 4);
+    ctx.moveTo(hw - 4, -hh + 4);
+    ctx.lineTo(-hw + 4, hh - 4);
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(-hw + 4, -hh + 4, pr.w - 8, pr.h - 8);
+  }
+  ctx.restore();
+}
+

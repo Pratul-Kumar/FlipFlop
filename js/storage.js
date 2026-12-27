@@ -33,6 +33,7 @@ const DEFAULT_SAVE = {
   cursedEnabled: true,
   sfxMuted: false,
   musicMuted: false,
+  introSeen: false,
   quality: null,       // null => auto-detect on first load
 };
 
@@ -71,6 +72,57 @@ export function persistSave(save) {
   } catch {
     // Ignore quota / private browsing errors
   }
+}
+
+export function exportSavePayload(save) {
+  return JSON.stringify({
+    app: 'flip-flop-city',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: save,
+  }, null, 2);
+}
+
+export function sanitizeImportedSave(rawJson) {
+  const outer = JSON.parse(rawJson);
+  const src = (outer && typeof outer === 'object' && outer.data && typeof outer.data === 'object')
+    ? outer.data
+    : outer;
+  if (!src || typeof src !== 'object' || Array.isArray(src)) {
+    throw new Error('Invalid save format');
+  }
+  const hasKnownKey = 'coins' in src || 'ownedOutfits' in src || 'clearedLevels' in src || 'bestTimes' in src || 'endlessBest' in src;
+  if (!hasKnownKey) throw new Error('Not a Flip Flop City save file');
+
+  const autoQ = detectDefaultQuality();
+  const q = src.quality === 'perf' ? 'low' : (VALID_QUALITIES.has(src.quality) ? src.quality : autoQ);
+  const cleanNum = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
+
+  return {
+    ...structuredClone(DEFAULT_SAVE),
+    coins: cleanNum(src.coins),
+    ownedOutfits: Array.isArray(src.ownedOutfits) && src.ownedOutfits.length
+      ? Array.from(new Set(['classic', ...src.ownedOutfits.filter((id) => typeof id === 'string')]))
+      : ['classic'],
+    equippedOutfit: typeof src.equippedOutfit === 'string' ? src.equippedOutfit : 'classic',
+    clearedLevels: Array.isArray(src.clearedLevels)
+      ? Array.from(new Set(src.clearedLevels.filter((n) => Number.isInteger(n) && n >= 0)))
+      : [],
+    bestTimes: src.bestTimes && typeof src.bestTimes === 'object' && !Array.isArray(src.bestTimes) ? src.bestTimes : {},
+    levelStars: src.levelStars && typeof src.levelStars === 'object' && !Array.isArray(src.levelStars) ? src.levelStars : {},
+    ghosts: src.ghosts && typeof src.ghosts === 'object' && !Array.isArray(src.ghosts) ? src.ghosts : {},
+    tombstones: src.tombstones && typeof src.tombstones === 'object' && !Array.isArray(src.tombstones) ? src.tombstones : {},
+    endlessBest: cleanNum(src.endlessBest),
+    totalBonks: cleanNum(src.totalBonks),
+    totalSlips: cleanNum(src.totalSlips),
+    totalFalls: cleanNum(src.totalFalls),
+    totalClout: cleanNum(src.totalClout),
+    cursedEnabled: src.cursedEnabled !== undefined ? Boolean(src.cursedEnabled) : true,
+    sfxMuted: Boolean(src.sfxMuted),
+    musicMuted: Boolean(src.musicMuted),
+    introSeen: Boolean(src.introSeen),
+    quality: q,
+  };
 }
 
 export function addTombstone(save, levelId, x, y, text) {
