@@ -2040,6 +2040,69 @@ kbd {
   #screen-pause .save-backup-note { font-size: 0.65rem; margin-top: 3px; }
 }
 
+/* ==================== OWNER / ADMIN BADGE & PANEL ==================== */
+.auth-badge-pill.is-admin {
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #451a03;
+  border-color: var(--ink);
+}
+.chip-owner {
+  background: linear-gradient(135deg, #fef08a, #f59e0b);
+  color: #451a03;
+  font-weight: 900;
+}
+.admin-card {
+  max-width: 460px;
+}
+.admin-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-players-box {
+  background: #f8fafc;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+  text-align: left;
+}
+.admin-players-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.admin-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.admin-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff;
+  border: 1.8px solid rgba(23, 32, 51, 0.28);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.admin-player-meta {
+  color: #475569;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+@media (max-width: 440px) {
+  .admin-actions-grid { grid-template-columns: 1fr; }
+}
+
 
 
 

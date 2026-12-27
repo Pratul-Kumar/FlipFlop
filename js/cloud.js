@@ -15,6 +15,17 @@ export const FIREBASE_CONFIG = {
   measurementId: 'G-LV3M5M6DVG',
 };
 
+export const OWNER_EMAIL = 'pratulkumar21@gmail.com';
+
+export function isOwnerUser(user) {
+  return Boolean(
+    user
+    && typeof user.email === 'string'
+    && user.email.toLowerCase() === OWNER_EMAIL
+    && user.emailVerified === true
+  );
+}
+
 /**
  * Merge local & cloud saves without losing progress from either device.
  */
@@ -196,13 +207,20 @@ export class CloudSaveService {
     if (typeof this.onChange === 'function') this.onChange(this.getState());
   }
 
+  isAdmin() {
+    return isOwnerUser(this.user);
+  }
+
   getState() {
+    const admin = this.isAdmin();
     return {
       ready: this.ready,
+      isAdmin: admin,
       user: this.user ? {
         uid: this.user.uid,
         name: this.user.displayName || (this.user.email ? this.user.email.split('@')[0] : 'Player'),
         email: this.user.email || '',
+        emailVerified: Boolean(this.user.emailVerified),
       } : null,
       status: this.status,
       message: this.message,
@@ -371,6 +389,33 @@ export class CloudSaveService {
       this.message = friendlyAuthError(err);
       this._emit();
       return false;
+    }
+  }
+
+  async fetchAllPlayerSummaries() {
+    if (!this.ready || !this.user || !this.isAdmin()) {
+      return { ok: false, message: 'Owner account required.', players: [] };
+    }
+    try {
+      const colRef = this.dbApi.collection(this.db, 'users');
+      const snap = await this.dbApi.getDocs(colRef);
+      const players = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        const sv = d.save || {};
+        players.push({
+          uid: docSnap.id,
+          displayName: String(d.displayName || 'Player'),
+          coins: Number(sv.coins) || 0,
+          cleared: Array.isArray(sv.clearedLevels) ? sv.clearedLevels.length : 0,
+          endlessBest: Number(sv.endlessBest) || 0,
+          totalClout: Number(sv.totalClout) || 0,
+        });
+      });
+      players.sort((a, b) => (b.endlessBest - a.endlessBest) || (b.coins - a.coins));
+      return { ok: true, message: `Loaded ${players.length} player(s) from Firestore.`, players };
+    } catch (err) {
+      return { ok: false, message: friendlyAuthError(err), players: [] };
     }
   }
 }

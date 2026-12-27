@@ -10,9 +10,12 @@ rules_version = '2';
 //
 // Access Matrix:
 //   users/{userId}:
-//     - get, list: owner only (request.auth != null && request.auth.uid == userId)
+//     - get: owner or verified admin (pratulkumar21@gmail.com)
+//     - list: verified admin only
 //     - create, update: owner only with schema, type, and size validation
-//     - delete: owner only
+//     - delete: owner or verified admin
+//   admin/{docId}:
+//     - read, write: verified admin only
 //   All other paths: denied by default.
 
 service cloud.firestore {
@@ -23,6 +26,12 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'pratulkumar21@gmail.com'
+        && request.auth.token.email_verified == true;
     }
 
     function isValidSaveData(data) {
@@ -42,9 +51,14 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get, delete: if isOwner(userId);
-      allow list: if false;
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
       allow create, update: if isOwner(userId) && isValidSaveData(request.resource.data);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /admin/{docId} {
+      allow read, write: if isAdmin();
     }
 
     match /{document=**} {

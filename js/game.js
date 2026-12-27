@@ -28,7 +28,7 @@ import {
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
 import { renderWorld } from './renderer.js?v=meme1';
 import { GraphicsAssets } from './graphics.js';
-import { CloudSaveService } from './cloud.js';
+import { CloudSaveService, OWNER_EMAIL } from './cloud.js?v=admin1';
 
 // Physics constants (tuned for comfortable, readable control — not overly fast!)
 const BASE_GRAVITY = 1650;
@@ -147,6 +147,8 @@ const demoStepPill = document.getElementById('demo-step-pill');
 const demoGoalText = document.getElementById('demo-goal-text');
 const gateCloudStatus = document.getElementById('gate-cloud-status');
 const btnTitleAuth = document.getElementById('btn-title-auth');
+const screenAdmin = document.getElementById('screen-admin');
+const btnOpenAdmin = document.getElementById('btn-open-admin');
 const pauseSpeedSlider = document.getElementById('pause-speed-slider');
 const pauseSpeedVal = document.getElementById('pause-speed-val');
 
@@ -692,6 +694,7 @@ function setScreen(name) {
   screenIntro.classList.toggle('hidden', name !== 'intro');
   screenQuests.classList.toggle('hidden', name !== 'quests');
   screenTrophies.classList.toggle('hidden', name !== 'trophies');
+  if (screenAdmin) screenAdmin.classList.toggle('hidden', name !== 'admin');
   hud.classList.toggle('hidden', name !== 'playing' && name !== 'paused');
   touchControls.classList.toggle('hidden', name !== 'playing' || !isTouchLikely());
   demoBanner.classList.toggle('hidden', !game.isDemoRun || name !== 'playing');
@@ -3149,8 +3152,13 @@ function updateCloudUI(st) {
     gateCloudStatus.className = `cloud-status-line${statusClass ? ` ${statusClass}` : ''}`;
   }
   if (btnTitleAuth) {
-    btnTitleAuth.textContent = signedIn ? st.user.name : 'GUEST';
-    btnTitleAuth.classList.toggle('signed-in', signedIn);
+    btnTitleAuth.textContent = signedIn ? (st.isAdmin ? '👑 OWNER' : st.user.name) : 'GUEST';
+    btnTitleAuth.classList.toggle('signed-in', signedIn && !st.isAdmin);
+    btnTitleAuth.classList.toggle('is-admin', Boolean(st.isAdmin));
+    btnTitleAuth.title = st.isAdmin ? `Owner: ${OWNER_EMAIL}` : 'Account / Guest mode';
+  }
+  if (btnOpenAdmin) {
+    btnOpenAdmin.classList.toggle('hidden', !st.isAdmin);
   }
 
   [
@@ -3244,6 +3252,92 @@ if (btnTitleAuth) {
     setScreen('auth');
   });
 }
+
+// Owner / Admin Panel (pratulkumar21@gmail.com verified owner only)
+if (btnOpenAdmin) {
+  btnOpenAdmin.addEventListener('click', () => {
+    if (!cloud.isAdmin()) return;
+    sound.unlock();
+    sound.playClick();
+    const sub = document.getElementById('admin-owner-subtitle');
+    if (sub && cloud.user) sub.textContent = `${cloud.user.email} • Verified Owner`;
+    setScreen('admin');
+  });
+}
+const btnCloseAdmin = document.getElementById('btn-close-admin');
+if (btnCloseAdmin) {
+  btnCloseAdmin.addEventListener('click', () => { sound.playClick(); setScreen('title'); });
+}
+const adminStatusEl = document.getElementById('admin-players-status');
+const adminListEl = document.getElementById('admin-players-list');
+function setAdminNote(msg, cls = '') {
+  if (!adminStatusEl) return;
+  adminStatusEl.textContent = msg;
+  adminStatusEl.className = `cloud-status-line${cls ? ` ${cls}` : ''}`;
+}
+document.getElementById('btn-admin-add-coins')?.addEventListener('click', () => {
+  if (!cloud.isAdmin()) return;
+  sound.playBuy();
+  save.coins += 500;
+  saveLocalAndCloud(save);
+  updateCoinDisplays();
+  setAdminNote(`Added +500 coins! Balance: ${save.coins}.`, 'synced');
+});
+document.getElementById('btn-admin-unlock-outfits')?.addEventListener('click', () => {
+  if (!cloud.isAdmin()) return;
+  sound.playBuy();
+  for (const o of OUTFITS) {
+    if (!save.ownedOutfits.includes(o.id)) save.ownedOutfits.push(o.id);
+  }
+  saveLocalAndCloud(save);
+  updateProgressBadges();
+  setAdminNote(`Unlocked all ${OUTFITS.length} outfits!`, 'synced');
+});
+document.getElementById('btn-admin-unlock-levels')?.addEventListener('click', () => {
+  if (!cloud.isAdmin()) return;
+  sound.playCheckpoint();
+  for (let i = 0; i < LEVEL_META.length; i++) {
+    if (!save.clearedLevels.includes(i)) save.clearedLevels.push(i);
+  }
+  save.clearedLevels.sort((a, b) => a - b);
+  saveLocalAndCloud(save);
+  updateProgressBadges();
+  setAdminNote(`Unlocked all ${LEVEL_META.length} City Run levels!`, 'synced');
+});
+document.getElementById('btn-admin-toggle-perf')?.addEventListener('click', () => {
+  if (!cloud.isAdmin()) return;
+  sound.playClick();
+  perfOverlayEnabled = !perfOverlayEnabled;
+  perfOverlay.classList.toggle('hidden', !perfOverlayEnabled);
+  setAdminNote(`FPS overlay: ${perfOverlayEnabled ? 'ON' : 'OFF'}.`, 'synced');
+});
+document.getElementById('btn-admin-load-players')?.addEventListener('click', async () => {
+  if (!cloud.isAdmin()) return;
+  sound.playClick();
+  setAdminNote('Loading synced players from Cloud Firestore...');
+  if (adminListEl) adminListEl.textContent = '';
+  const res = await cloud.fetchAllPlayerSummaries();
+  setAdminNote(res.message, res.ok ? 'synced' : 'error');
+  if (!res.ok || !adminListEl) return;
+  if (res.players.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'admin-player-row';
+    empty.textContent = 'No player records yet.';
+    adminListEl.appendChild(empty);
+    return;
+  }
+  for (const pl of res.players) {
+    const row = document.createElement('div');
+    row.className = 'admin-player-row';
+    const name = document.createElement('span');
+    name.textContent = pl.displayName;
+    const meta = document.createElement('span');
+    meta.className = 'admin-player-meta';
+    meta.textContent = `${pl.coins}c • ${pl.cleared}/5 lv • ${pl.endlessBest}m`;
+    row.append(name, meta);
+    adminListEl.appendChild(row);
+  }
+});
 
 // Interactive New-Player Demo Controls
 document.getElementById('btn-title-demo').addEventListener('click', startDemo);
