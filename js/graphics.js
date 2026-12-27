@@ -37,6 +37,7 @@ export class GraphicsAssets {
     this.canvases.concrete = this._bakeConcreteTexture();
     this.canvases.wood = this._bakeWoodTexture();
     this.canvases.ice = this._bakeIceTexture();
+    this.canvases.soap = this._bakeSoapTexture();
     this.canvases.metal = this._bakeMetalTexture();
     this.canvases.flake = this._bakeClearcoatFlakeTexture();
     this.canvases.grassCap = this._bakeGrassTexture();
@@ -162,110 +163,242 @@ export class GraphicsAssets {
     return c;
   }
 
-  // Warm timber wood grain for crumbling planks & wooden posts
+  // Warm timber wood grain with plank seams & subtle knots for crumbling planks & wooden posts
   _bakeWoodTexture() {
     const size = 128;
     const c = makeCanvas(size, size);
     const g = c.getContext('2d');
     const rand = mulberry32(77);
 
+    // Subtle alternating plank tones
+    for (let py = 0; py < size; py += 32) {
+      g.fillStyle = (py / 32) % 2 === 0 ? 'rgba(255, 232, 175, 0.08)' : 'rgba(65, 30, 6, 0.07)';
+      g.fillRect(0, py, size, 32);
+      g.strokeStyle = 'rgba(45, 20, 4, 0.24)';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(0, py);
+      g.lineTo(size, py);
+      g.stroke();
+    }
+
     for (let y = 0; y < size; y += 2) {
       const tone = Math.sin(y * 0.19) * 0.5 + 0.5;
       g.strokeStyle = tone > 0.5
-        ? `rgba(78, 38, 8, ${0.09 + rand() * 0.09})`
-        : `rgba(255, 224, 165, ${0.05 + rand() * 0.07})`;
-      g.lineWidth = 1.2;
+        ? `rgba(78, 38, 8, ${0.11 + rand() * 0.1})`
+        : `rgba(255, 228, 170, ${0.06 + rand() * 0.08})`;
+      g.lineWidth = 1.25;
       g.beginPath();
       g.moveTo(0, y);
       for (let x = 16; x <= size; x += 16) {
-        g.lineTo(x, y + Math.sin((x + y) * 0.08) * 1.6);
+        g.lineTo(x, y + Math.sin((x + y) * 0.08) * 1.8);
       }
       g.stroke();
     }
 
-    // Cute subtle wood knot
-    g.strokeStyle = 'rgba(65, 30, 6, 0.24)';
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.ellipse(84, 38, 9, 4.5, 0.1, 0, Math.PI * 2);
-    g.stroke();
-    g.beginPath();
-    g.ellipse(84, 38, 4.5, 2.2, 0.1, 0, Math.PI * 2);
-    g.stroke();
+    // Subtle wood knots
+    [[84, 46, 9, 4.5], [28, 108, 7, 3.6]].forEach(([kx, ky, rx, ry]) => {
+      g.strokeStyle = 'rgba(65, 30, 6, 0.28)';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.ellipse(kx, ky, rx, ry, 0.1, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.ellipse(kx, ky, rx * 0.5, ry * 0.48, 0.1, 0, Math.PI * 2);
+      g.stroke();
+    });
 
     return c;
   }
 
-  // Crystalline ice / soapy mineral surface fractures & sparkle dust
+  // Deep glacial crystalline ICE texture: seamless layered facets, sharp fractures, frost veins & sparkle glints
   _bakeIceTexture() {
     const size = 128;
     const c = makeCanvas(size, size);
     const g = c.getContext('2d');
-    const rand = mulberry32(314);
+    const rand = mulberry32(3141);
 
-    // Subtle frosty diagonal facets
-    for (let i = 0; i < 16; i++) {
-      const x = rand() * size;
-      const y = rand() * size;
-      const s = 14 + rand() * 26;
-      g.fillStyle = rand() < 0.5
-        ? 'rgba(255, 255, 255, 0.11)'
-        : 'rgba(12, 74, 110, 0.08)';
+    // Angular crystalline ice facets (kept inside tile bounds for seamless repeat)
+    for (let i = 0; i < 22; i++) {
+      const x = 4 + rand() * (size - 32);
+      const y = 6 + rand() * (size - 32);
+      const s = 14 + rand() * 24;
+      const kind = rand();
+      g.fillStyle = kind < 0.45
+        ? 'rgba(240, 249, 255, 0.18)'
+        : kind < 0.78
+          ? 'rgba(186, 230, 253, 0.13)'
+          : 'rgba(12, 74, 110, 0.14)';
       g.beginPath();
       g.moveTo(x, y);
-      g.lineTo(x + s, y - s * 0.3);
-      g.lineTo(x + s * 0.7, y + s * 0.6);
+      g.lineTo(x + s, y - s * (0.15 + rand() * 0.2));
+      g.lineTo(x + s * 0.65, y + s * (0.5 + rand() * 0.25));
+      g.lineTo(x - s * 0.1, y + s * 0.3);
       g.closePath();
       g.fill();
     }
 
-    // Crisp hairline ice cracks
-    g.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-    g.lineWidth = 1;
-    for (let i = 0; i < 10; i++) {
-      let x = rand() * size;
-      let y = rand() * size;
+    // Tile-aligned diagonal glass refraction streaks (exact 1:1 slope wraps cleanly!)
+    g.save();
+    g.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    for (let off = -size; off <= size; off += 64) {
+      g.lineWidth = off === 0 ? 8 : 3.5;
       g.beginPath();
-      g.moveTo(x, y);
-      for (let s = 0; s < 3; s++) {
-        x += (rand() - 0.5) * 26;
-        y += (rand() - 0.5) * 22;
-        g.lineTo(x, y);
+      g.moveTo(off, 0);
+      g.lineTo(off + size, size);
+      g.stroke();
+    }
+    g.restore();
+
+    // Sharp branched internal ice fractures with dark backing for crisp depth
+    for (let i = 0; i < 12; i++) {
+      const pts = [];
+      let px = rand() * size;
+      let py = rand() * size;
+      pts.push([px, py]);
+      for (let s = 0; s < 4; s++) {
+        px += (rand() - 0.5) * 28;
+        py += (rand() - 0.35) * 24;
+        pts.push([px, py]);
       }
+      g.strokeStyle = 'rgba(7, 89, 133, 0.26)';
+      g.lineWidth = 2.0;
+      g.beginPath();
+      g.moveTo(pts[0][0] + 1, pts[0][1] + 1);
+      for (let s = 1; s < pts.length; s++) g.lineTo(pts[s][0] + 1, pts[s][1] + 1);
+      g.stroke();
+
+      g.strokeStyle = 'rgba(240, 249, 255, 0.68)';
+      g.lineWidth = 1.15;
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (let s = 1; s < pts.length; s++) g.lineTo(pts[s][0], pts[s][1]);
       g.stroke();
     }
 
-    // Bright glint pinpoints
-    for (let i = 0; i < 55; i++) {
-      g.fillStyle = `rgba(255, 255, 255, ${0.22 + rand() * 0.45})`;
-      g.fillRect(rand() * size, rand() * size, 1.8, 1.8);
+    // Tiny trapped air bubbles inside glacier ice
+    for (let i = 0; i < 24; i++) {
+      const bx = rand() * size;
+      const by = rand() * size;
+      const br = 1 + rand() * 2.4;
+      g.fillStyle = 'rgba(255, 255, 255, 0.38)';
+      g.beginPath();
+      g.arc(bx, by, br, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Crisp 4-point frost crystal sparkles
+    for (let i = 0; i < 14; i++) {
+      const sx = rand() * size;
+      const sy = rand() * size;
+      const r = 2.2 + rand() * 2.8;
+      g.strokeStyle = `rgba(255, 255, 255, ${0.45 + rand() * 0.45})`;
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.moveTo(sx - r, sy); g.lineTo(sx + r, sy);
+      g.moveTo(sx, sy - r); g.lineTo(sx, sy + r);
+      g.stroke();
     }
 
     return c;
   }
 
-  // Brushed metallic steel surface for girders & machinery
+  // Glossy Iridescent SOAP texture: creamy pastel swirls + overlapping translucent soap bubbles & rainbow glints
+  _bakeSoapTexture() {
+    const size = 128;
+    const c = makeCanvas(size, size);
+    const g = c.getContext('2d');
+    const rand = mulberry32(9001);
+
+    // Pearly marbled soap ribbons
+    const swirls = [
+      'rgba(244, 114, 182, 0.16)', // pastel pink
+      'rgba(167, 243, 208, 0.18)', // mint foam
+      'rgba(196, 181, 253, 0.16)', // lavender
+      'rgba(255, 255, 255, 0.22)', // pearl white
+    ];
+    for (let i = 0; i < 8; i++) {
+      g.strokeStyle = swirls[i % swirls.length];
+      g.lineWidth = 12 + rand() * 14;
+      g.lineCap = 'round';
+      const y0 = (i / 8) * size;
+      g.beginPath();
+      g.moveTo(-10, y0);
+      g.bezierCurveTo(size * 0.3, y0 + Math.sin(i) * 18, size * 0.7, y0 - Math.cos(i) * 18, size + 10, y0);
+      g.stroke();
+    }
+
+    // Iridescent glossy soap bubbles (ring + rainbow edge + crisp white specular crescent!)
+    for (let i = 0; i < 28; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 4 + rand() * 10.5;
+      const fill = g.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+      fill.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
+      fill.addColorStop(0.65, 'rgba(255, 255, 255, 0.06)');
+      fill.addColorStop(1, rand() < 0.5 ? 'rgba(244, 114, 182, 0.32)' : 'rgba(103, 232, 249, 0.32)');
+      g.fillStyle = fill;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+
+      g.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+      g.lineWidth = 1.1;
+      g.stroke();
+
+      // Tiny curved window highlight inside bubble
+      g.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.arc(x, y, r * 0.65, -2.55, -1.55);
+      g.stroke();
+    }
+
+    // Fine white suds foam speckles
+    for (let i = 0; i < 70; i++) {
+      g.fillStyle = `rgba(255, 255, 255, ${0.25 + rand() * 0.4})`;
+      g.beginPath();
+      g.arc(rand() * size, rand() * size, 0.9 + rand() * 1.8, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    return c;
+  }
+
+  // Brushed metallic steel surface with diamond-plate grip & rivets for girders & machinery
   _bakeMetalTexture() {
     const size = 96;
     const c = makeCanvas(size, size);
     const g = c.getContext('2d');
     const rand = mulberry32(555);
 
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 160; i++) {
       const y = rand() * size;
       g.strokeStyle = rand() < 0.5
-        ? `rgba(255, 255, 255, ${0.06 + rand() * 0.1})`
-        : `rgba(15, 23, 42, ${0.04 + rand() * 0.08})`;
+        ? `rgba(255, 255, 255, ${0.07 + rand() * 0.1})`
+        : `rgba(15, 23, 42, ${0.05 + rand() * 0.08})`;
       g.lineWidth = 0.8 + rand() * 0.8;
       g.beginPath();
       g.moveTo(rand() * size * 0.25, y);
       g.lineTo(size * (0.4 + rand() * 0.6), y);
       g.stroke();
     }
+    // Subtle diamond-plate bumps
+    g.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    g.lineWidth = 1.6;
+    for (let y = 12; y < size; y += 24) {
+      for (let x = 12; x < size; x += 24) {
+        const flip = ((x + y) / 24) % 2 === 0;
+        g.beginPath();
+        g.moveTo(x - 4, y + (flip ? -3 : 3));
+        g.lineTo(x + 4, y + (flip ? 3 : -3));
+        g.stroke();
+      }
+    }
     return c;
   }
 
-  // Dense stylized turf blade texture for platform top decks
+  // Dense stylized turf blade texture with tiny sunlit highlights & daisy specks
   _bakeGrassTexture() {
     const w = 96;
     const h = 32;
@@ -273,18 +406,25 @@ export class GraphicsAssets {
     const g = c.getContext('2d');
     const rand = mulberry32(222);
 
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 145; i++) {
       const x = rand() * w;
-      const y = 3 + rand() * (h - 6);
-      const tilt = (rand() - 0.5) * 4;
-      g.strokeStyle = rand() < 0.5
-        ? 'rgba(255, 255, 200, 0.24)'
-        : 'rgba(6, 78, 59, 0.22)';
+      const y = 3 + rand() * (h - 5);
+      const tilt = (rand() - 0.5) * 4.5;
+      g.strokeStyle = rand() < 0.48
+        ? 'rgba(255, 255, 195, 0.28)'
+        : 'rgba(6, 78, 59, 0.26)';
       g.lineWidth = 1.6;
       g.beginPath();
       g.moveTo(x, y);
-      g.lineTo(x + tilt, y - 5 - rand() * 4);
+      g.lineTo(x + tilt, y - 5 - rand() * 5);
       g.stroke();
+    }
+    // Subtle clover / wildflower dots
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = rand() < 0.5 ? 'rgba(254, 240, 138, 0.65)' : 'rgba(255, 255, 255, 0.65)';
+      g.beginPath();
+      g.arc(rand() * w, 5 + rand() * (h - 10), 1.6, 0, Math.PI * 2);
+      g.fill();
     }
     return c;
   }

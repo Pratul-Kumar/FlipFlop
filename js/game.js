@@ -675,8 +675,15 @@ function respawnAtCheckpoint() {
   p.y = game.respawnPoint.y;
   p.vx = 0;
   p.vy = -180;
+  p.coyoteTimer = 0;
+  p.jumpBuffer = 0;
   p.ragdollTimer = 0;
   p.ragdollAngle = 0;
+  p.ragdollSpin = 0;
+  p.tilt = 0;
+  p.tiltV = 0;
+  p.headAngle = 0;
+  p.headV = 0;
   p.slipTimer = 0;
   p.invulnTimer = 1.1;
   p.expression = 'surprised';
@@ -1083,8 +1090,62 @@ function stepSimulation(dt) {
         }
       }
 
+      // Props also land on, slide down, and tip tilting Seesaw Planks!
+      if (game.level.seesaws) {
+        const pCx = pr.x + pr.w * 0.5;
+        for (let si = 0; si < game.level.seesaws.length; si++) {
+          const sw = game.level.seesaws[si];
+          const hw = sw.w * 0.5;
+          const sdx = pCx - sw.x;
+          if (Math.abs(sdx) <= hw) {
+            const surfY = sw.y - sw.h * 0.5 + Math.tan(sw.angle) * sdx;
+            if (pr.vy >= 0 && pr.y + pr.h >= surfY - 6 && pr.y + pr.h <= surfY + 22) {
+              pr.y = surfY - pr.h;
+              pr.vy = pr.vy > 180 ? -pr.vy * pr.bounce : 0;
+              pr.grounded = true;
+              sw.angVel += (sdx / hw) * 3.4 * pr.mass * dt;
+              pr.vx += Math.sin(sw.angle) * 520 * dt;
+              pr.angVel = pr.kind === 'tire' ? pr.vx / (pr.w * 0.5) : sw.angle * 2.5;
+            }
+          }
+        }
+      }
+
       if (pr.y > game.level.killY + 240) {
         game.level.props.splice(i, 1);
+      }
+    }
+
+    // Prop-to-Prop elastic separation & momentum transfer!
+    for (let i = 0; i < game.level.props.length; i++) {
+      const a = game.level.props[i];
+      for (let j = i + 1; j < game.level.props.length; j++) {
+        const b = game.level.props[j];
+        if (!rectOverlap(a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h)) continue;
+        const dx = (b.x + b.w * 0.5) - (a.x + a.w * 0.5);
+        const dy = (b.y + b.h * 0.5) - (a.y + a.h * 0.5);
+        const ox = (a.w + b.w) * 0.5 - Math.abs(dx);
+        const oy = (a.h + b.h) * 0.5 - Math.abs(dy);
+        if (ox < oy) {
+          const sx = dx >= 0 ? 1 : -1;
+          a.x -= sx * ox * 0.5;
+          b.x += sx * ox * 0.5;
+          const rvx = b.vx - a.vx;
+          if (rvx * sx < 0) {
+            const imp = -0.82 * rvx;
+            a.vx -= imp * 0.5; b.vx += imp * 0.5;
+            a.angVel -= sx * 3.5; b.angVel += sx * 3.5;
+          }
+        } else {
+          const sy = dy >= 0 ? 1 : -1;
+          a.y -= sy * oy * 0.5;
+          b.y += sy * oy * 0.5;
+          const rvy = b.vy - a.vy;
+          if (rvy * sy < 0) {
+            const imp = -0.55 * rvy;
+            a.vy -= imp * 0.5; b.vy += imp * 0.5;
+          }
+        }
       }
     }
   }
@@ -1252,6 +1313,8 @@ function updatePlayer(dt) {
   for (let i = 0; i < game.level.platforms.length; i++) {
     const plat = game.level.platforms[i];
     if (plat.crumbled) continue;
+    // Thin horizontal ledges (cloud, crumble, moving, lag) are one-way so jumping up from below never snags!
+    if (plat.h <= 48 && plat.type !== 'wall') continue;
     if (rectOverlap(p.x, p.y, p.w, p.h, plat.x, plat.y, plat.w, plat.h)) {
       const movingFast = Math.abs(p.vx) > 360 || p.ragdollTimer > 0;
       if (prevX + p.w <= plat.x + 12) {
@@ -1308,7 +1371,7 @@ function updatePlayer(dt) {
             if (hard) spawnCallout(p.x + p.w * 0.5, p.y - 10, 'SPLAT!', '#fb923c', 22);
           }
         }
-      } else if (p.vy < 0) {
+      } else if (p.vy < 0 && (plat.type === 'wall' || plat.h > 48)) {
         p.y = plat.y + plat.h;
         p.vy = plat.type === 'wall' ? Math.max(120, -p.vy * 0.38) : 0;
         if (plat.type === 'wall') {
@@ -1406,13 +1469,14 @@ function updatePlayer(dt) {
       const pr = game.level.props[i];
       if (!rectOverlap(p.x, p.y, p.w, p.h, pr.x, pr.y, pr.w, pr.h)) continue;
       const prCx = pr.x + pr.w * 0.5;
-      const footNow = p.y + p.h;
       // Landing on top of prop: bouncy hop off tire or ride crate!
       if (p.vy >= 0 && prevBottom <= pr.y + 18) {
         p.y = pr.y - p.h;
         if (pr.kind === 'tire' && p.vy > 140) {
           p.vy = -Math.max(460, p.vy * 0.92);
           p.grounded = false;
+          p.coyoteTimer = 0;
+          p.jumpBuffer = 0;
           triggerSquash(p, 0.78, 1.28);
           if (!game.demoMode) sound.playBoing();
           spawnCallout(prCx, pr.y - 16, 'BOING!', '#fde047', 20);
@@ -1420,6 +1484,7 @@ function updatePlayer(dt) {
           p.vy = 0;
           p.grounded = true;
           pr.vx += p.vx * 0.12;
+          p.x += pr.vx * dt * 0.65;
         }
       } else {
         // Side kick / momentum transfer!
@@ -1428,7 +1493,7 @@ function updatePlayer(dt) {
         pr.vx = dir * kickSpeed;
         pr.vy = Math.min(pr.vy, -135 - Math.abs(p.vx) * 0.25);
         pr.angVel = dir * (6 + Math.abs(p.vx) * 0.02);
-        pr.x += dir * 6;
+        pr.x += dir * 3;
         p.vx *= 0.84;
         if (!game.demoMode && pr.hitCooldown <= 0) {
           pr.hitCooldown = 0.22;
@@ -1447,6 +1512,8 @@ function updatePlayer(dt) {
       p.y = t.y - p.h;
       p.vy = -t.power;
       p.grounded = false;
+      p.coyoteTimer = 0;
+      p.jumpBuffer = 0;
       p.ragdollTimer = 0;
       t.squash = 1;
       triggerSquash(p, 0.68, 1.44);
@@ -1461,6 +1528,7 @@ function updatePlayer(dt) {
 
   for (let i = 0; i < game.level.bumpers.length; i++) {
     const bm = game.level.bumpers[i];
+    if (bm.pulse > 0.55) continue; // Cooldown prevents infinite clout farming & audio spam
     const dx = pcx - bm.x;
     const dy = pcy - bm.y;
     const dist = Math.hypot(dx, dy);
@@ -1470,6 +1538,8 @@ function updatePlayer(dt) {
       p.vx = nx * bm.power;
       p.vy = Math.min(-260, ny * bm.power);
       p.grounded = false;
+      p.coyoteTimer = 0;
+      p.jumpBuffer = 0;
       p.ragdollTimer = 0.25;
       p.ragdollSpin = (nx >= 0 ? 1 : -1) * 9;
       bm.pulse = 1;
@@ -1499,6 +1569,8 @@ function updatePlayer(dt) {
       p.vx = (p.facing || 1) * (doubleSlip ? 620 : 440);
       p.vy = doubleSlip ? -490 : -390;
       p.grounded = false;
+      p.coyoteTimer = 0;
+      p.jumpBuffer = 0;
       p.expression = 'surprised';
       p.lastFailReason = FAIL_CAUSES.banana.cause;
       triggerSquash(p, 1.35, 0.72);
@@ -1520,6 +1592,8 @@ function updatePlayer(dt) {
       p.vx = (p.facing || 1) * 380;
       p.vy = -250;
       p.grounded = false;
+      p.coyoteTimer = 0;
+      p.jumpBuffer = 0;
       p.ragdollTimer = 0.35;
       p.ragdollSpin = (p.facing || 1) * 10;
       p.lastFailReason = FAIL_CAUSES.puddle.cause;

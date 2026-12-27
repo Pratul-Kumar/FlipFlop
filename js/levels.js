@@ -258,7 +258,7 @@ function level1() {
       // First small gap + banana + angry traffic cone!
       { x: 620, y: Y, w: 460, h: 320, type: 'solid' },
       // Slippery soap patch!
-      { x: 1080, y: Y, w: 360, h: 320, type: 'ice' },
+      { x: 1080, y: Y, w: 360, h: 320, type: 'ice', surface: 'soap' },
       // Trampoline + Hammer bridge (seamless deck)
       { x: 1560, y: Y, w: 960, h: 320, type: 'solid' },
       // Bonus high cloud ledge after trampoline
@@ -327,7 +327,7 @@ function level1() {
       { x: 1805, y: Y, text: 'UCHHLO!' },
       { x: 2090, y: Y, text: 'BONK ZONE' },
       { x: 2685, y: Y - 20, text: '999ms PING' },
-      { x: 3180, y: Y, text: 'FREE CARTS' },
+      { x: 3105, y: Y, text: 'FREE CARTS' },
     ],
     props: [
       { x: 345, y: Y - 34, kind: 'crate' },
@@ -455,7 +455,7 @@ function level3() {
     platforms: [
       { x: -120, y: Y, w: 380, h: 320, type: 'solid' },
       // Giant ice/soap stretch with bananas!
-      { x: 260, y: Y, w: 740, h: 320, type: 'ice' },
+      { x: 260, y: Y, w: 740, h: 320, type: 'ice', surface: 'soap' },
       // Lag spike bridge
       { x: 1120, y: Y - 15, w: 155, h: 30, type: 'lag', moveX: 95, speed: 2.1 },
       { x: 1470, y: Y, w: 420, h: 320, type: 'ice' },
@@ -466,8 +466,8 @@ function level3() {
       // Crumble step down
       { x: 3200, y: Y - 80, w: 115, h: 28, type: 'crumble' },
       { x: 3420, y: Y - 50, w: 115, h: 28, type: 'crumble' },
-      // Slippery hammer + shopping cart chaos
-      { x: 3640, y: Y - 40, w: 660, h: 360, type: 'ice' },
+      // Slippery soap hammer + shopping cart chaos
+      { x: 3640, y: Y - 40, w: 660, h: 360, type: 'ice', surface: 'soap' },
       // Fake finish + Real finish
       { x: 4300, y: Y - 40, w: 820, h: 360, type: 'solid' },
     ],
@@ -524,9 +524,9 @@ function level3() {
     ],
     signs: [
       { x: 290, y: Y, text: 'WHOA!' },
-      { x: 1530, y: Y, text: 'NO BRAKES' },
+      { x: 1590, y: Y, text: 'NO BRAKES' },
       { x: 2580, y: Y - 105, text: 'WHEEEE' },
-      { x: 3730, y: Y - 40, text: 'FINAL SLIP' },
+      { x: 3688, y: Y - 40, text: 'FINAL SLIP' },
     ],
     props: [
       { x: 510, y: Y - 36, kind: 'tire' },
@@ -637,12 +637,12 @@ function level4() {
     props: [
       { x: 1690, y: Y - 54, kind: 'crate' },
       { x: 1732, y: Y - 56, kind: 'tire' },
-      { x: 3310, y: Y - 108, kind: 'barrel' },
+      { x: 3255, y: Y - 108, kind: 'barrel' },
       { x: 4220, y: Y - 96, kind: 'tire' },
       { x: 4680, y: Y - 94, kind: 'crate' },
     ],
     seesaws: [
-      { x: 1720, y: Y - 125, w: 200, h: 18 },
+      { x: 2200, y: Y - 205, w: 190, h: 18 },
     ],
   };
 }
@@ -659,7 +659,7 @@ function level5() {
     platforms: [
       { x: -120, y: Y, w: 340, h: 320, type: 'solid' },
       // Hammer + Soap opener!
-      { x: 320, y: Y, w: 660, h: 320, type: 'ice' },
+      { x: 320, y: Y, w: 660, h: 320, type: 'ice', surface: 'soap' },
       // Moving elevator gap
       { x: 1090, y: Y - 30, w: 135, h: 30, type: 'moving', moveX: 0, moveY: 90, speed: 2.2 },
       // Bumper & Trampoline circus
@@ -750,7 +750,7 @@ function level5() {
     props: [
       { x: 480, y: Y - 36, kind: 'tire' },
       { x: 710, y: Y - 34, kind: 'crate' },
-      { x: 2740, y: Y - 68, kind: 'barrel' },
+      { x: 2695, y: Y - 68, kind: 'barrel' },
       { x: 2990, y: Y - 64, kind: 'crate' },
       { x: 4380, y: Y - 106, kind: 'tire' },
       { x: 4790, y: Y - 108, kind: 'barrel' },
@@ -838,7 +838,7 @@ export function appendEndlessChunk(level) {
     for (let i = 0; i < 4; i++) pushCoin(startX + 120 + i * 95, Y - 65 - (i === 2 ? 45 : 0), i === 3);
   } else if (kind === 1) {
     width = 580;
-    pushPlatform({ x: startX, y: Y, w: width, h: 340, type: 'ice' });
+    pushPlatform({ x: startX, y: Y, w: width, h: 340, type: 'ice', surface: Math.random() < 0.5 ? 'soap' : 'ice' });
     const bananaCount = 1 + Math.floor(Math.random() * 2 + diff);
     for (let i = 0; i < bananaCount; i++) {
       level.bananas.push({

@@ -98,13 +98,18 @@ export function sanitizeImportedSave(rawJson) {
   const q = src.quality === 'perf' ? 'low' : (VALID_QUALITIES.has(src.quality) ? src.quality : autoQ);
   const cleanNum = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
 
+  const cleanOwned = Array.isArray(src.ownedOutfits) && src.ownedOutfits.length
+    ? Array.from(new Set(['classic', ...src.ownedOutfits.filter((id) => typeof id === 'string')]))
+    : ['classic'];
+  const cleanEquipped = typeof src.equippedOutfit === 'string' && cleanOwned.includes(src.equippedOutfit)
+    ? src.equippedOutfit
+    : 'classic';
+
   return {
     ...structuredClone(DEFAULT_SAVE),
     coins: cleanNum(src.coins),
-    ownedOutfits: Array.isArray(src.ownedOutfits) && src.ownedOutfits.length
-      ? Array.from(new Set(['classic', ...src.ownedOutfits.filter((id) => typeof id === 'string')]))
-      : ['classic'],
-    equippedOutfit: typeof src.equippedOutfit === 'string' ? src.equippedOutfit : 'classic',
+    ownedOutfits: cleanOwned,
+    equippedOutfit: cleanEquipped,
     clearedLevels: Array.isArray(src.clearedLevels)
       ? Array.from(new Set(src.clearedLevels.filter((n) => Number.isInteger(n) && n >= 0)))
       : [],

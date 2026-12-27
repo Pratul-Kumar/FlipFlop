@@ -133,7 +133,7 @@ export function renderWorld(ctx, w, h, state) {
 
   // Goofy billboard signs
   for (const s of level.signs) {
-    if (visible(s.x, 90)) drawSign(ctx, s, time, highFx ? assets : null);
+    if (visible(s.x, 90)) drawSign(ctx, s, time, medFx ? assets : null);
   }
 
   // Tombstone markers (bot + player deaths)
@@ -148,7 +148,7 @@ export function renderWorld(ctx, w, h, state) {
 
   // Fake Finish Line
   if (level.fakeFinish && visible(level.fakeFinish.x, 140)) {
-    drawFakeFinish(ctx, level.fakeFinish, highFx ? assets : null);
+    drawFakeFinish(ctx, level.fakeFinish, medFx ? assets : null);
   }
 
   // Real Finish Gate
@@ -156,10 +156,10 @@ export function renderWorld(ctx, w, h, state) {
     drawFinishGate(ctx, level.finishX, level.finishY, time, highFx ? assets : null);
   }
 
-  // Platforms (photoscanned-style cached textures + Cascade 1 underside shadow!)
+  // Platforms (photoscanned-style cached textures on MEDIUM & HIGH + Cascade 1 underside shadow!)
   for (const p of level.platforms) {
     if (p.crumbled || !visible(p.x, p.w)) continue;
-    drawPlatform(ctx, p, theme, time, allSoapActive, highFx ? assets : null);
+    drawPlatform(ctx, p, theme, time, allSoapActive, medFx ? assets : null);
     // Dynamic real-time planar reflection inside glossy soap/ice decks!
     if (highFx && (p.type === 'ice' || (allSoapActive && p.type === 'solid'))) {
       drawDynamicSurfaceReflection(ctx, p, player, outfit, level, time, assets);
@@ -169,7 +169,7 @@ export function renderWorld(ctx, w, h, state) {
   // Tilting Physics Seesaw Planks!
   if (level.seesaws) {
     for (const sw of level.seesaws) {
-      if (visible(sw.x, sw.w)) drawSeesaw(ctx, sw, highFx);
+      if (visible(sw.x, sw.w)) drawSeesaw(ctx, sw, highFx, medFx ? assets : null);
     }
   }
 
@@ -215,7 +215,7 @@ export function renderWorld(ctx, w, h, state) {
   // Dynamic Physics Props (crates, barrels, bouncy tires!)
   if (level.props) {
     for (const pr of level.props) {
-      if (visible(pr.x, pr.w + 20)) drawPhysicsProp(ctx, pr, highFx);
+      if (visible(pr.x, pr.w + 20)) drawPhysicsProp(ctx, pr, highFx, medFx ? assets : null);
     }
   }
 
@@ -730,7 +730,8 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
     return;
   }
 
-  const renderAsIce = p.type === 'ice' || (allSoapActive && p.type === 'solid');
+  const isSoapSurface = p.surface === 'soap' || (allSoapActive && (p.type === 'solid' || p.type === 'ice'));
+  const isIceSurface = p.type === 'ice' && !isSoapSurface;
 
   if (p.type === 'wall') {
     // Angled shadow cast by comedy wall
@@ -757,8 +758,14 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.closePath();
       ctx.fill();
     }
-    if (assets) applyClearcoatFlake(ctx, assets, x, y, p.w, p.h, time, 0.25);
+    if (assets && assets.patterns.concrete) {
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = assets.patterns.concrete;
+      ctx.fillRect(x, y, p.w, p.h);
+    }
     ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, 12);
     ctx.stroke();
 
     if (p.label) {
@@ -773,39 +780,157 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.fillText(p.label, x + p.w * 0.5, y + p.h * 0.5);
       ctx.restore();
     }
-  } else if (renderAsIce) {
-    ctx.fillStyle = '#0284c7';
+  } else if (isSoapSurface) {
+    // Lush Iridescent SOAP Bar Platform: pearly pink-mint-sky body, foam suds cap & floating glossy bubbles!
+    ctx.fillStyle = '#2dd4bf';
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
-    if (assets && assets.patterns.ice) {
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = assets.patterns.ice;
-      ctx.fillRect(x, y, p.w, p.h);
-      ctx.restore();
+
+    ctx.save();
+    ctx.clip();
+    // Subtle iridescent horizontal soap band
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.28)';
+    ctx.fillRect(x, y + 26, p.w, 64);
+    ctx.fillStyle = 'rgba(196, 181, 253, 0.24)';
+    ctx.fillRect(x, y + 90, p.w, 72);
+    ctx.fillStyle = 'rgba(15, 118, 110, 0.22)';
+    ctx.fillRect(x, y + 162, p.w, p.h);
+
+    if (assets && assets.patterns.soap) {
+      ctx.fillStyle = assets.patterns.soap;
+      ctx.fillRect(x, y, p.w, Math.min(p.h, 280));
     }
-    ctx.stroke();
-    ctx.fillStyle = '#7dd3fc';
-    ctx.beginPath();
-    ctx.roundRect(x + 2, y + 2, p.w - 4, 24, [12, 12, 6, 6]);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.62)';
-    for (let sx = x + 18; sx < x + p.w - 30; sx += 72) {
+    // Glossy pearly diagonal sheen bands
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    for (let sx = x + 16; sx < x + p.w + 40; sx += 96) {
       ctx.beginPath();
-      ctx.moveTo(sx, y + 4);
-      ctx.lineTo(sx + 20, y + 4);
-      ctx.lineTo(sx + 10, y + 22);
-      ctx.lineTo(sx - 10, y + 22);
+      ctx.moveTo(sx, y + 2);
+      ctx.lineTo(sx + 28, y + 2);
+      ctx.lineTo(sx - 24, y + Math.min(p.h, 190));
+      ctx.lineTo(sx - 52, y + Math.min(p.h, 190));
       ctx.closePath();
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    for (let bx = x + 30; bx < x + p.w - 20; bx += 76) {
-      const by = y - 6 - ((time * 22 + bx) % 18);
+    // Soft shadow right under foam lip
+    ctx.fillStyle = 'rgba(15, 118, 110, 0.22)';
+    ctx.fillRect(x, y + 24, p.w, 9);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.stroke();
+
+    // Fluffy scalloped white SOAP SUDS cap!
+    ctx.fillStyle = '#f0fdfa';
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 1, p.w - 4, 24, [13, 13, 8, 8]);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    for (let fx = x + 14; fx < x + p.w - 10; fx += 24) {
+      const fr = 6 + ((fx * 7) % 5);
       ctx.beginPath();
-      ctx.arc(bx + Math.sin(time * 3 + bx) * 4, by, 4 + (bx % 3), 0, Math.PI * 2);
+      ctx.arc(fx, y + 22, fr, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(251, 207, 232, 0.32)';
+      ctx.beginPath();
+      ctx.arc(fx + 2, y + 23, fr * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+    }
+    // Rising iridescent floating soap bubbles above the bar!
+    for (let bx = x + 28; bx < x + p.w - 22; bx += 68) {
+      const by = y - 6 - ((time * 24 + bx * 0.7) % 28);
+      const br = 4.5 + (bx % 4);
+      const oxb = Math.sin(time * 2.8 + bx) * 5;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.strokeStyle = (Math.floor(bx / 68) % 2 === 0) ? 'rgba(244, 114, 182, 0.72)' : 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(bx + oxb, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(bx + oxb - br * 0.32, by - br * 0.32, br * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = INK;
+  } else if (isIceSurface) {
+    // Crisp Glacial Crystal ICE Platform: arctic facets, fractured veins, snow crust & hanging icicles!
+    ctx.fillStyle = '#0369a1';
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    // Layered arctic depth tint
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(x, y, p.w, 86);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+    ctx.fillRect(x, y + 20, p.w, 34);
+    ctx.fillStyle = 'rgba(8, 47, 73, 0.26)';
+    ctx.fillRect(x, y + 140, p.w, p.h);
+
+    if (assets && assets.patterns.ice) {
+      ctx.fillStyle = assets.patterns.ice;
+      ctx.fillRect(x, y, p.w, Math.min(p.h, 280));
+    }
+    // Crisp angular refraction sheen bands
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.3)';
+    for (let sx = x + 12; sx < x + p.w + 30; sx += 76) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y + 2);
+      ctx.lineTo(sx + 18, y + 2);
+      ctx.lineTo(sx - 6, y + 58);
+      ctx.lineTo(sx - 24, y + 58);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
+    ctx.stroke();
+
+    // Hanging sharp glacial icicles underneath the frozen top lip!
+    ctx.fillStyle = '#bae6fd';
+    ctx.strokeStyle = '#0369a1';
+    ctx.lineWidth = 1.8;
+    for (let ix = x + 18; ix < x + p.w - 16; ix += 34) {
+      const ilen = 9 + ((ix * 13) % 13);
+      ctx.beginPath();
+      ctx.moveTo(ix - 5, y + 22);
+      ctx.lineTo(ix + 5, y + 22);
+      ctx.lineTo(ix, y + 22 + ilen);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Thick sunlit frost/ice top crust
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.0;
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.roundRect(x + 1, y + 1, p.w - 2, 23, [13, 13, 5, 5]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy cyan-white inner highlight strip + twinkling diamond frost glints
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 10, y + 4, Math.max(8, p.w - 20), 5);
+    for (let gx = x + 26; gx < x + p.w - 20; gx += 62) {
+      const tw = 0.45 + 0.55 * Math.sin(time * 4.5 + gx * 0.08);
+      if (tw > 0.65) {
+        const sr = 4.5 * tw;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(gx - sr, y + 11); ctx.lineTo(gx + sr, y + 11);
+        ctx.moveTo(gx, y + 11 - sr); ctx.lineTo(gx, y + 11 + sr);
+        ctx.stroke();
+      }
     }
   } else if (p.type === 'crumble') {
     ctx.fillStyle = p.crumbleTimer > 0 ? '#fca5a5' : '#d97706';
@@ -860,34 +985,40 @@ function drawPlatform(ctx, p, theme, time, allSoapActive = false, assets = null)
       ctx.fill();
     }
   } else {
-    // Ground block with photoscanned-style layered earth/pebble/strata texture!
+    // Ground block with photoscanned-style layered earth/pebble/strata texture cleanly clipped inside!
     ctx.fillStyle = theme.deckSide;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, p.h, [14, 14, 6, 6]);
     ctx.fill();
 
     if (assets && assets.patterns.earth) {
+      ctx.save();
+      ctx.clip();
       ctx.fillStyle = assets.patterns.earth;
-      ctx.fillRect(x + 2, y + 26, p.w - 4, Math.min(p.h - 28, 250));
+      ctx.fillRect(x, y + 24, p.w, Math.min(p.h - 24, 280));
       // Cascade 0 AO lip shadow right underneath overhanging turf cap!
       ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.fillRect(x + 2, y + 26, p.w - 4, 11);
+      ctx.fillRect(x, y + 26, p.w, 12);
+      ctx.restore();
     }
     ctx.stroke();
 
-    // Grass / deck cap with dense stylized turf texture
+    // Grass / deck cap with dense stylized turf texture & sunlit lip
     ctx.fillStyle = theme.deckTop;
     ctx.beginPath();
     ctx.roundRect(x, y, p.w, 26, [14, 14, 8, 8]);
     ctx.fill();
     if (assets && assets.patterns.grassCap) {
+      ctx.save();
+      ctx.clip();
       ctx.fillStyle = assets.patterns.grassCap;
-      ctx.fillRect(x + 6, y + 2, Math.max(0, p.w - 12), 22);
+      ctx.fillRect(x, y, p.w, 26);
+      ctx.restore();
     }
     ctx.stroke();
 
     // Sunlit specular lip
-    ctx.fillStyle = 'rgba(255,255,255,0.36)';
+    ctx.fillStyle = 'rgba(255,255,255,0.38)';
     ctx.beginPath();
     ctx.roundRect(x + 10, y + 4, Math.max(10, p.w - 20), 6, 3);
     ctx.fill();
@@ -1092,6 +1223,7 @@ function drawShoppingCart(ctx, b, time, highFx) {
     ctx.fill();
   }
   ctx.rotate(Math.sin(time * 22) * 0.04);
+  if (b.vx > 0) ctx.scale(-1, 1);
 
   [-16, 14].forEach((wx) => {
     ctx.fillStyle = '#334155';
@@ -1225,7 +1357,7 @@ function drawBananaCoinDisguise(ctx, c, time) {
   ctx.translate(c.x, c.y + bob);
   ctx.scale(c.big ? 1.2 : 0.85, c.big ? 1.2 : 0.85);
   ctx.rotate(Math.sin(time * 3 + c.bobPhase) * 0.18);
-  drawBanana(ctx, { x: 0, y: 8, flying: false }, time);
+  drawBanana(ctx, { x: 0, y: 8, flying: false, noShadow: true }, time);
   ctx.restore();
 }
 
@@ -1301,10 +1433,12 @@ function drawBanana(ctx, b, time) {
     ctx.rotate(b.frot);
   } else {
     // Contact shadow on deck surface so peel reads cleanly above grass/soap lip
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-    ctx.beginPath();
-    ctx.ellipse(b.x, b.y + 1, 18, 4.2, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (!b.noShadow) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y + 1, 18, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.translate(b.x, b.y - 5);
     ctx.rotate(Math.sin(time * 4 + b.x) * 0.045);
   }
@@ -1728,7 +1862,7 @@ function drawCallouts(ctx, callouts) {
 }
 
 // ==================== PHYSICS PROPS & SEESAW PLANKS ====================
-function drawSeesaw(ctx, sw, highFx) {
+function drawSeesaw(ctx, sw, highFx, assets = null) {
   ctx.save();
   // Fulcrum base triangle
   ctx.fillStyle = '#475569';
@@ -1740,6 +1874,13 @@ function drawSeesaw(ctx, sw, highFx) {
   ctx.lineTo(sw.x + 22, sw.y + 38);
   ctx.closePath();
   ctx.fill();
+  if (assets && assets.patterns.metal) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = assets.patterns.metal;
+    ctx.fillRect(sw.x - 24, sw.y, 48, 40);
+    ctx.restore();
+  }
   ctx.stroke();
 
   // Tilting plank
@@ -1757,6 +1898,13 @@ function drawSeesaw(ctx, sw, highFx) {
   ctx.beginPath();
   ctx.roundRect(-sw.w * 0.5, -sw.h * 0.5, sw.w, sw.h, 8);
   ctx.fill();
+  if (assets && assets.patterns.wood) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = assets.patterns.wood;
+    ctx.fillRect(-sw.w * 0.5, -sw.h * 0.5, sw.w, sw.h);
+    ctx.restore();
+  }
   ctx.stroke();
 
   // Caution grip stripes
@@ -1780,7 +1928,7 @@ function drawSeesaw(ctx, sw, highFx) {
   ctx.restore();
 }
 
-function drawPhysicsProp(ctx, pr, highFx) {
+function drawPhysicsProp(ctx, pr, highFx, assets = null) {
   const cx = pr.x + pr.w * 0.5;
   const cy = pr.y + pr.h * 0.5;
   ctx.save();
@@ -1802,6 +1950,18 @@ function drawPhysicsProp(ctx, pr, highFx) {
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    // Subtle rubber tread notches
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (r - 5), Math.sin(a) * (r - 5));
+      ctx.lineTo(Math.cos(a) * (r - 1.5), Math.sin(a) * (r - 1.5));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
@@ -1811,7 +1971,7 @@ function drawPhysicsProp(ctx, pr, highFx) {
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-3, -r * 0.85, 6, 4);
     ctx.fillRect(-3, r * 0.85 - 4, 6, 4);
   } else if (pr.kind === 'barrel') {
@@ -1821,22 +1981,36 @@ function drawPhysicsProp(ctx, pr, highFx) {
     ctx.beginPath();
     ctx.roundRect(-hw, -hh, pr.w, pr.h, 7);
     ctx.fill();
+    if (assets && assets.patterns.metal) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.metal;
+      ctx.fillRect(-hw, -hh, pr.w, pr.h);
+      ctx.restore();
+    }
     ctx.stroke();
     ctx.fillStyle = '#fde047';
     ctx.fillRect(-hw + 2, -6, pr.w - 4, 12);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.fillRect(-hw + 4, -hh + 3, 5, pr.h - 6);
   } else {
-    // Chunky wooden physics crate
+    // Chunky wooden physics crate with wood grain texture!
     const hw = pr.w * 0.5;
     const hh = pr.h * 0.5;
     ctx.fillStyle = '#d97706';
     ctx.beginPath();
     ctx.roundRect(-hw, -hh, pr.w, pr.h, 5);
     ctx.fill();
-    ctx.stroke();
     ctx.fillStyle = '#fbbf24';
     ctx.fillRect(-hw + 4, -hh + 4, pr.w - 8, pr.h - 8);
+    if (assets && assets.patterns.wood) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = assets.patterns.wood;
+      ctx.fillRect(-hw, -hh, pr.w, pr.h);
+      ctx.restore();
+    }
+    ctx.stroke();
     ctx.strokeStyle = '#92400e';
     ctx.lineWidth = 3;
     ctx.beginPath();
