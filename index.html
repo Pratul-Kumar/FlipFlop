@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=credits2">
+  <link rel="stylesheet" href="style.css?v=snazzy1">
 </head>
 <body>
   <div id="game-shell">
@@ -579,8 +579,34 @@
       </div>
     </section>
 
+    <!-- Temporary Pre-Game Snazzy Zone Pop-up -->
+    <section id="screen-snazzy-popup" class="screen modal-backdrop" aria-label="Snazzy Zone check">
+      <div class="modal-card modal-compact modal-scroll snazzy-card">
+        <div id="snazzy-step-ask">
+          <div class="share-stamp snazzy-stamp">SNAZZY ZONE</div>
+          <div class="snazzy-emoji" aria-hidden="true">🎬</div>
+          <h2>Are you from Snazzy Zone?</h2>
+          <p class="modal-sub">Quick check before starting the game!</p>
+          <div class="btn-pair snazzy-choice-btns">
+            <button class="btn btn-primary" id="btn-snazzy-yes" type="button">YES</button>
+            <button class="btn btn-secondary" id="btn-snazzy-no" type="button">NO</button>
+          </div>
+        </div>
+
+        <div id="snazzy-step-celebrate" class="hidden">
+          <div class="share-stamp snazzy-celebrate-stamp">🎉 5 YEARS MILESTONE 🎉</div>
+          <div class="result-medal snazzy-medal" aria-hidden="true">🏆</div>
+          <h2>5 Years of Snazzy Zone!</h2>
+          <p class="modal-sub verdict-line snazzy-message">Snazzy completed 5 years in YouTube Snazzy Zone! 🎉🥳</p>
+          <div class="modal-stack-btns">
+            <button class="btn btn-primary" id="btn-snazzy-close" type="button">CLOSE</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Entry Gate: Login or Play as Guest (NO localStorage!) -->
-    <section id="screen-auth-gate" class="screen modal-backdrop" aria-label="Welcome to Flip Flop City">
+    <section id="screen-auth-gate" class="screen modal-backdrop hidden" aria-label="Welcome to Flip Flop City">
       <div class="modal-card modal-compact modal-scroll auth-gate-card">
         <div class="share-stamp auth-stamp">FLIP FLOP CITY</div>
         <h2>Choose How to Play</h2>
@@ -701,6 +727,6 @@
     </section>
   </div>
 
-  <script type="module" src="js/game.js?v=authfix1"></script>
+  <script type="module" src="js/game.js?v=snazzy1"></script>
 </body>
 </html>

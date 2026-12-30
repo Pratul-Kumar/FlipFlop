@@ -22,10 +22,11 @@ import {
   THEME_ORDER,
   buildLevelData,
   buildDemoLevel,
+  applyEasyLevelReduction,
   createEndlessLevel,
   appendEndlessChunk,
   getEndlessTier,
-} from './levels.js?v=meme1';
+} from './levels.js?v=snazzy1';
 import { createCharacterState, triggerSquash, applySpringWobble, drawCharacter } from './character.js';
 import { renderWorld } from './renderer.js?v=meme1';
 import { GraphicsAssets } from './graphics.js';
@@ -141,6 +142,9 @@ const achToast = document.getElementById('achievement-toast');
 const achToastEmoji = document.getElementById('ach-toast-emoji');
 const achToastTitle = document.getElementById('ach-toast-title');
 const rotateHint = document.getElementById('rotate-hint');
+const screenSnazzyPopup = document.getElementById('screen-snazzy-popup');
+const snazzyStepAsk = document.getElementById('snazzy-step-ask');
+const snazzyStepCelebrate = document.getElementById('snazzy-step-celebrate');
 const screenAuthGate = document.getElementById('screen-auth-gate');
 const screenDemoDone = document.getElementById('screen-demo-done');
 const demoBanner = document.getElementById('demo-banner');
@@ -651,6 +655,7 @@ function completeDemo() {
   sound.playWin();
   spawnConfettiBurst(game.level.finishX, game.level.finishY - 110, 56);
   game.isDemoRun = false;
+  game.mode = 'city';
   setScreen('demoDone');
 }
 
@@ -729,6 +734,13 @@ function startRun(mode, levelIndex = 0) {
 
 function setScreen(name) {
   game.screen = name;
+  if (screenSnazzyPopup) {
+    screenSnazzyPopup.classList.toggle('hidden', name !== 'snazzy');
+    if (name === 'snazzy') {
+      snazzyStepAsk?.classList.remove('hidden');
+      snazzyStepCelebrate?.classList.add('hidden');
+    }
+  }
   screenAuthGate.classList.toggle('hidden', name !== 'auth');
   screenDemoDone.classList.toggle('hidden', name !== 'demoDone');
   screenTitle.classList.toggle('hidden', name !== 'title');
@@ -2915,6 +2927,11 @@ window.addEventListener('keydown', (e) => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') { toggleSfx(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (game.screen === 'snazzy' && e.code === 'Escape' && snazzyStepCelebrate && !snazzyStepCelebrate.classList.contains('hidden')) {
+      sound.playClick();
+      setScreen('auth');
+      return;
+    }
     if (game.screen === 'credits') { closeCredits(); return; }
     if (game.screen === 'intro') { dismissIntro(false); return; }
     if (game.screen === 'quests' || game.screen === 'trophies' || game.screen === 'admin') { setScreen('title'); return; }
@@ -3570,7 +3587,28 @@ document.querySelectorAll('[data-difficulty-btn]').forEach((btn) => {
   });
 });
 
-// Boot! (No localStorage — show Login / Play as Guest gate immediately!)
+// Temporary Pre-Game Snazzy Zone Pop-up
+document.getElementById('btn-snazzy-yes')?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playPowerup();
+  if (game.player) {
+    spawnConfettiBurst(game.player.x + 80, game.player.y - 60, 56);
+  }
+  snazzyStepAsk?.classList.add('hidden');
+  snazzyStepCelebrate?.classList.remove('hidden');
+});
+document.getElementById('btn-snazzy-no')?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  setScreen('auth');
+});
+document.getElementById('btn-snazzy-close')?.addEventListener('click', () => {
+  sound.unlock();
+  sound.playClick();
+  setScreen('auth');
+});
+
+// Boot! (Show temporary Snazzy Zone pop-up before Login / Play as Guest gate)
 ensureDailyQuests(save);
 checkLegendMilestone();
 updateAudioIcons();
@@ -3582,7 +3620,7 @@ updateCoinDisplays();
 updateProgressBadges();
 updateCloudUI(cloud.getState());
 loadDemoScene();
-setScreen('auth');
+setScreen(screenSnazzyPopup ? 'snazzy' : 'auth');
 startMainLoop();
 // Initialize Firebase lazily in the background so frame 1 is never delayed
 setTimeout(() => { cloud.init(onCloudMerge); }, 250);

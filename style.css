@@ -2351,6 +2351,27 @@ kbd {
   background: rgba(255, 255, 255, 0.24);
 }
 
-
-
-
+/* ==================== TEMPORARY SNAZZY ZONE PRE-GAME POP-UP ==================== */
+.snazzy-card {
+  max-width: 400px;
+  text-align: center;
+}
+.snazzy-stamp {
+  background: #ef4444;
+}
+.snazzy-celebrate-stamp {
+  background: #f59e0b;
+  color: var(--ink);
+}
+.snazzy-emoji {
+  font-size: 2.8rem;
+  line-height: 1;
+  margin: 4px 0 8px;
+}
+.snazzy-choice-btns {
+  margin-top: 14px;
+}
+.snazzy-message {
+  font-weight: 800;
+  margin: 12px 0 14px;
+}
